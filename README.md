@@ -1,0 +1,116 @@
+# llm-proxy
+
+A tiny priority proxy for a **single-slot (or few-slot) local LLM engine** shared by
+several agents and humans. Instead of everyone fighting for the one GPU slot, each
+consumer gets a numbered **lane**, and the engine always serves the highest-priority
+lane that has work — without ever interrupting a run already in progress.
+
+```
+agents / humans ──> llm-proxy :8111 ──> OpenAI-compatible engine (llama.cpp, Strata, vLLM, ...)
+                   /1 /2 ... /10        UPSTREAM from .env
+```
+
+## Why
+
+Local engines expose `/slots`: N slots doing work at a time. When an interactive chat
+and five background agents hit the same engine, the chat gets evicted mid-generation.
+llm-proxy serializes access: requests are admitted only while slots are free, highest
+lane first — so background automation never degrades your live conversation, but a
+generation that already started always finishes undisturbed.
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env      # edit UPSTREAM + lane names
+.venv/bin/uvicorn llm_proxy.app:app --host 0.0.0.0 --port 8111
+```
+
+Point any OpenAI-compatible client at `http://HOST:8111/{lane}/v1` — e.g. lane 7:
+`http://HOST:8111/7/v1/chat/completions`. Everything below `/v1` is relayed untouched
+(models, chat, responses, …).
+
+### systemd
+
+```
+ExecStart=/path/to/llm-proxy/.venv/bin/uvicorn llm_proxy.app:app --host 0.0.0.0 --port 8111
+```
+(see `hermes-llm-proxy.service`). No env vars needed — everything comes from `.env`.
+
+## Configuration (.env)
+
+All site-specific values live in `.env` (gitignored; `.env.example` documents them).
+A missing `.env` falls back to safe defaults.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `UPSTREAM` | `http://127.0.0.1:8080` | Engine base URL (no trailing slash) |
+| `POLL` | `0.5` | How often the engine's `/slots` endpoint is polled |
+| `WS_PUSH` | `0.75` | Dashboard WebSocket push interval (s) |
+| `LANE_COUNT` | `10` | Number of lanes |
+| `DEFAULT_LANE` | `5` | Lane for requests on unrecognized paths |
+| `LANE_ALIASES` | `{"v1": 1}` | Path-prefix alias → lane, e.g. `/v1` runs on lane 1 |
+| `LANE_NAMES` | — | Dashboard display names per lane |
+
+**Auth is pure pass-through.** The proxy stores no tokens: whatever `Authorization`
+header your client sends is forwarded to the engine verbatim.
+
+## How admission works
+
+1. The proxy polls the engine's `/slots` every `POLL` seconds. A slot is *busy* when
+   `is_processing` is true. Admission happens **only when every slot is idle** — the
+   proxy never stacks requests onto a saturated engine.
+2. When a slot frees up, tickets are admitted by **lane rank**: lane 1 before 2,
+   2 before 3, … before 10. No wait timers — the best-ranked waiting ticket starts
+   immediately.
+3. **No preemption.** A higher lane may cut in line for the *next free slot*, but a
+   run already in progress is never interrupted, no matter how high the newcomer is.
+4. Offered concurrency equals real engine slots — extra requests queue, they don't
+   degrade each other through slot oversubscription.
+
+## Endpoints
+
+| Route | What |
+|---|---|
+| `/{n}/v1/...` | Lane `n`. Strip the prefix and relay to `UPSTREAM`. |
+| `/{alias}/...` | Aliased lanes from `LANE_ALIASES`. |
+| anything else | `DEFAULT_LANE`; path unchanged. |
+| `GET /lanes` | Full scheduler state as JSON. |
+| `GET /log` | Last 50 completed runs (time, lane, wait, TTFT, total, bytes, HTTP code, completion tokens). |
+| `GET /dashboard` | Live lane dashboard (WebSocket, auto-reconnect). |
+| `WS /ws` | State frames every `WS_PUSH` seconds. |
+
+GETs (model lists etc.) are never gated — they don't consume the engine.
+
+## Dashboard
+
+`http://HOST:8111/dashboard` shows, per lane: **queued** (red — only counts real
+blocking, so instant runs don't flash), **started/done** counters, and a yellow glow
+while a request runs on that lane. The banner tracks engine slots: busy/idle, in
+flight, idle seconds. Below, a rolling table of the last 50 completed runs:
+
+- `wait` — time in queue before admission
+- `ttft` — time to first token (streaming) / response (non-streaming)
+- `total` — full request duration
+- `size` — response bytes
+- `tok` — completion tokens (for streaming, the proxy injects
+  `stream_options.include_usage` unless the client already set it)
+- `code` — HTTP status; grey `cut` means the client hung up mid-stream, red is a
+  real error (≥400)
+
+The run log is in memory; restarts clear it.
+
+## Requirements
+
+Python 3.11+, `fastapi`, `uvicorn[standard]` (the `standard` extra is required for
+WebSockets — plain uvicorn has no WS library), `httpx`.
+
+## Limitations
+
+- Admission is slot-gated per poll (~`POLL` s), so there is a small lag between a
+  ticket arriving and starting — intentional, it is what keeps admission gated
+  on the engine actually being free.
+- Low lanes can starve under heavy high-lane traffic.
+- True mid-generation preemption requires engine support (cancel-on-disconnect);
+  the proxy can only refuse to *start* a run, not interrupt one — by design here.

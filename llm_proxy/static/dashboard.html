@@ -1,0 +1,89 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>lane dashboard</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{background:#0b0e14;color:#d8dee9;font-family:ui-monospace,Menlo,Consolas,monospace;margin:16px}
+h1{font-size:14px;letter-spacing:1.5px;color:#8ab4f8;margin:0 0 12px}
+.top{display:flex;gap:16px;align-items:center;font-size:12px;color:#aab4c2;margin-bottom:14px;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;background:#3a4350;display:inline-block}
+.dot.on{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+h2{font-size:11px;letter-spacing:1.2px;color:#8ab4f8;margin:22px 0 8px;text-transform:uppercase}
+table{border-collapse:collapse;width:100%;font-size:11px}
+th{color:#66707f;text-align:left;font-weight:400;padding:4px 10px 6px;border-bottom:1px solid #1f2733;text-transform:uppercase;letter-spacing:.6px}
+td{padding:4px 10px;border-bottom:1px solid #161d28;color:#c3ccd8}
+tr.bad td{color:#f77f8b}
+td.cut{color:#8b96a5}
+td.ln{color:#f5c542}
+.lane{background:#131822;border:1px solid #1f2733;border-radius:8px;padding:10px 12px}
+.lane.busy{border-color:#f5c542;box-shadow:0 0 10px rgba(245,197,66,.35)}
+.lane.running{border-color:#3ddc84;box-shadow:0 0 12px rgba(61,220,132,.45)}
+.lbl{font-size:10px;color:#66707f;text-transform:uppercase;letter-spacing:.8px}
+.n{font-size:26px;font-weight:700;line-height:1.1}
+.n.q0{color:#3a4350}
+.n.q{color:#f5c542}
+.sub{font-size:11px;color:#8b96a5;margin-top:4px}
+.tag{color:#8ab4f8}
+</style></head><body>
+<h1>LLM PROXY LANES</h1>
+<div class="top"><span><span id=dot class=dot></span> <span id=eng>…</span></span>
+<span id=sched></span><span id=conn></span></div>
+<div class=grid id=grid></div>
+<h2>Recent runs (last 50)</h2>
+<table><thead><tr><th>time</th><th>lane</th><th>wait</th><th>ttft</th><th>total</th><th>size</th><th>tok</th><th>code</th></tr></thead><tbody id=log></tbody></table>
+<script>
+const grid=document.getElementById("grid");
+let cells=[], names={}, built=0;
+function build(s){
+  const count=s.lane_count||10; names=s.lane_names||{};
+  if(count===built) return;
+  grid.innerHTML=""; cells=[]; built=count;
+  for(let i=1;i<=count;i++){
+    const d=document.createElement("div");d.className="lane";
+    d.innerHTML=`<div class=lbl>lane ${i}${names[i]?` <span class=tag>${names[i]}</span>`:""}</div>
+    <div class="n q0" id=q${i}>0</div><div class=lbl>queued</div>
+    <div class=sub>started <span id=a${i}>0</span> · done <span id=c${i}>0</span></div>`;
+    grid.appendChild(d);cells.push(d);
+  }
+}
+function render(s){
+  build(s);
+  document.getElementById("dot").className="dot"+(s.engine_busy?" on":"");
+  document.getElementById("eng").textContent=s.engine_busy?"ENGINE GENERATING":"ENGINE IDLE";
+  document.getElementById("eng").style.color=s.engine_busy?"#3ddc84":"#aab4c2";
+  document.getElementById("sched").textContent=
+    `engine slots busy ${s.busy_slots}/${s.slot_total} · proxy requests in flight ${s.inflight} · `+
+    (s.engine_busy ? "generating now" : `idle ${s.idle_s}s`);
+  for(let i=1;i<=built;i++){
+    const q=s.queued[String(i)]||0, el=document.getElementById("q"+i);
+    el.textContent=q; el.className=q?"n":"n q0";
+    cells[i-1].classList.toggle("busy",q>0);
+    cells[i-1].classList.toggle("running",(s.running[String(i)]||0)>0);
+    document.getElementById("a"+i).textContent=s.admitted[String(i)]||0;
+    document.getElementById("c"+i).textContent=s.completed[String(i)]||0;
+  }
+  if(s.log_version!==lastLog){lastLog=s.log_version;fetchLog();}
+}
+let lastLog=-1;
+function fetchLog(){
+  fetch("/log").then(r=>r.json()).then(d=>{
+    const tb=document.getElementById("log");tb.innerHTML="";
+    for(const r of d.runs.slice().reverse()){
+      const tr=document.createElement("tr");
+      if(r.code>=400)tr.className="bad";
+      const dt=new Date(r.ts*1000);
+      const codeCell=(!r.ok&&r.code===200)?`<td class=cut>cut</td>`:`<td>${r.code}</td>`;
+      tr.innerHTML=`<td>${dt.toLocaleDateString()} ${dt.toLocaleTimeString()}</td>`+
+        `<td class=ln>${r.lane}${names[r.lane]?" - "+names[r.lane]:""}</td>`+
+        `<td>${r.wait}s</td><td>${r.ttft}s</td><td>${r.secs}s</td>`+
+        `<td>${(r.bytes/1024).toFixed(1)}K</td><td>${r.tokens??"—"}</td>`+codeCell;
+      tb.appendChild(tr);
+    }
+  });
+}
+function connect(){
+  const ws=new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage=e=>render(JSON.parse(e.data));
+  ws.onclose=()=>{document.getElementById("conn").textContent="disconnected — retrying…";setTimeout(connect,1500);};
+}
+connect();
+</script></body></html>
