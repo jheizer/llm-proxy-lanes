@@ -33,6 +33,12 @@ td.ln{color:#f5c542}
 <script>
 const grid=document.getElementById("grid");
 let cells=[], names={}, built=0;
+function fmtIdle(s){
+  if(s==null) return "—";
+  if(s<60) return `${s.toFixed(1)}s`;
+  if(s<3600){const m=Math.floor(s/60);return `${m}m ${String(Math.floor(s%60)).padStart(2,"0")}s`;}
+  const h=Math.floor(s/3600);return `${h}h ${String(Math.floor(s%3600/60)).padStart(2,"0")}m`;
+}
 function build(s){
   const count=s.lane_count||10; names=s.lane_names||{};
   if(count===built) return;
@@ -52,7 +58,7 @@ function render(s){
   document.getElementById("eng").style.color=s.engine_busy?"#3ddc84":"#aab4c2";
   document.getElementById("sched").textContent=
     `engine slots busy ${s.busy_slots}/${s.slot_total} · proxy requests in flight ${s.inflight} · `+
-    (s.engine_busy ? "generating now" : `idle ${s.idle_s}s`);
+    (s.engine_busy ? "generating now" : `idle ${fmtIdle(s.idle_s)}`);
   for(let i=1;i<=built;i++){
     const q=s.queued[String(i)]||0, el=document.getElementById("q"+i);
     el.textContent=q; el.className=q?"n":"n q0";
