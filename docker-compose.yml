@@ -1,0 +1,15 @@
+services:
+  llm-proxy:
+    image: ghcr.io/jheizer/llm-proxy-lanes:latest
+    build: .
+    ports:
+      - "${PORT:-8111}:8111"
+    environment:
+      UPSTREAM: ${UPSTREAM:-http://127.0.0.1:8080}
+      POLL: ${POLL:-0.5}
+      WS_PUSH: ${WS_PUSH:-0.75}
+      LANE_COUNT: ${LANE_COUNT:-10}
+      DEFAULT_LANE: ${DEFAULT_LANE:-5}
+      LANE_ALIASES: ${LANE_ALIASES:-}
+      LANE_NAMES: ${LANE_NAMES:-}
+    restart: unless-stopped

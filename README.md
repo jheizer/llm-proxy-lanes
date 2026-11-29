@@ -18,30 +18,38 @@ llm-proxy serializes access: requests are admitted only while slots are free, hi
 lane first — so background automation never degrades your live conversation, but a
 generation that already started always finishes undisturbed.
 
-## Quick start
+## Quick start (Docker)
+
+The container image is built automatically on every `v*` tag and published to
+GitHub Container Registry:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env      # edit UPSTREAM + lane names
-.venv/bin/uvicorn llm_proxy.app:app --host 0.0.0.0 --port 8111
+docker run -d --name llm-proxy \
+  -p 8111:8111 \
+  -e UPSTREAM=http://ENGINE:8080 \
+  ghcr.io/jheizer/llm-proxy-lanes:latest
+```
+
+Or with compose (reads `.env` for interpolation — copy `.env.example`):
+
+```bash
+cp .env.example .env    # edit UPSTREAM + lane names
+docker compose up -d
 ```
 
 Point any OpenAI-compatible client at `http://HOST:8111/{lane}/v1` — e.g. lane 7:
 `http://HOST:8111/7/v1/chat/completions`. Everything below `/v1` is relayed untouched
 (models, chat, responses, …).
 
-### systemd
+Building from source: `docker build -t llm-proxy .` — no other deployment method
+is supported.
 
-```
-ExecStart=/path/to/llm-proxy/.venv/bin/uvicorn llm_proxy.app:app --host 0.0.0.0 --port 8111
-```
-(see `hermes-llm-proxy.service`). No env vars needed — everything comes from `.env`.
+## Configuration
 
-## Configuration (.env)
-
-All site-specific values live in `.env` (gitignored; `.env.example` documents them).
-A missing `.env` falls back to safe defaults.
+All site-specific values are environment variables (`docker run -e ...` / compose
+`.env`). Running the package directly outside Docker also reads a `.env` file in
+the repo root (gitignored; `.env.example` documents the keys). Missing values fall
+back to safe defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -101,10 +109,17 @@ flight, idle seconds. Below, a rolling table of the last 50 completed runs:
 
 The run log is in memory; restarts clear it.
 
+## Releases
+
+Push a tag matching `v*` (e.g. `v3.2.0`) → GitHub Actions builds the image and
+pushes it to `ghcr.io/jheizer/llm-proxy-lanes` tagged with the version and
+`latest`. `PORT` sets the container listen port (compose maps it to the host).
+
 ## Requirements
 
 Python 3.11+, `fastapi`, `uvicorn[standard]` (the `standard` extra is required for
-WebSockets — plain uvicorn has no WS library), `httpx`.
+WebSockets — plain uvicorn has no WS library), `httpx`. Inside the container all
+of this is baked; on the host you only need Docker.
 
 ## Limitations
 
