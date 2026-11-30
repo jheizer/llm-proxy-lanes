@@ -1,14 +1,20 @@
 [project]
 name = "llm-priority-proxy"
-version = "0.5.0"
+dynamic = ["version"]
 description = "Tiered priority proxy (lanes /1../10) for a Strata LLM engine, with live WebSocket dashboard"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn>=0.30",
+    "uvicorn[standard]>=0.30",
     "httpx>=0.27",
 ]
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["llm_proxy"]
+
+[tool.setuptools.dynamic]
+version = {attr = "llm_proxy.__version__"}

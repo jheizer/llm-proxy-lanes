@@ -94,8 +94,9 @@ GETs (model lists etc.) are never gated — they don't consume the engine.
 ## Dashboard
 
 `http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
-blocking, so instant runs don't flash), **started/done** counters, and a yellow glow
-while a request runs on that lane. The banner shows proxy slots busy/total and
+blocking, so instant runs don't flash), **started/done** counters, a yellow
+outline while that lane has queue and a green glow while a request runs on it.
+The banner shows proxy slots busy/total and
 idle seconds. Below, a rolling table of the last 50 completed runs:
 
 - `wait` — time in queue before admission
