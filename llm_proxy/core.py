@@ -40,7 +40,8 @@ class Scheduler:
         self.cond = asyncio.Condition()
         self.queues: dict[int, deque] = {i: deque() for i in LANES}
         self.admitted = {i: 0 for i in LANES}
-        self.completed = {i: 0 for i in LANES}
+        self.completed = {lane: 0 for lane in LANES}
+        self.wakeup = asyncio.Event()   # set on finish/submit: no blind POLL gap
         self.running = {i: 0 for i in LANES}
         self.inflight = 0
         self.slot_total = SLOT_TOTAL
@@ -58,6 +59,7 @@ class Scheduler:
         arrived = time.monotonic()
         async with self.cond:
             self.queues[lane].append({"arrived": arrived, "event": ev})
+            self.wakeup.set()
         await ev.wait()
         return round(time.monotonic() - arrived, 2)
 
@@ -68,6 +70,7 @@ class Scheduler:
             self.completed[lane] += 1
             if self.inflight == 0:
                 self.engine_idle_since = time.monotonic()
+            self.wakeup.set()
             self.cond.notify_all()
 
     async def run(self) -> None:
@@ -91,7 +94,11 @@ class Scheduler:
                             break
                     if not admitted_one:
                         break
-            await asyncio.sleep(POLL)
+            try:
+                await asyncio.wait_for(self.wakeup.wait(), timeout=POLL)
+            except asyncio.TimeoutError:
+                pass
+            self.wakeup.clear()
 
     def state(self) -> dict:
         now = time.monotonic()
