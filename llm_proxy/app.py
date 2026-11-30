@@ -23,6 +23,7 @@ import httpx
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from . import __version__
 from .core import Scheduler, parse_lane
 from .settings import UPSTREAM, WS_PUSH
 STATIC = Path(__file__).resolve().parent / "static"
@@ -38,7 +39,7 @@ async def lifespan(app: FastAPI):
         t.cancel()
 
 
-app = FastAPI(title="llm-lane-proxy", version="3.1.0", lifespan=lifespan)
+app = FastAPI(title="llm-lane-proxy", version=__version__, lifespan=lifespan)
 
 
 def _fwd_headers(request: Request) -> dict:

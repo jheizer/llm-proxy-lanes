@@ -111,7 +111,7 @@ The run log is in memory; restarts clear it.
 
 ## Releases
 
-Push a tag matching `v*` (e.g. `v3.2.0`) → GitHub Actions builds the image and
+Push a tag matching `v*` (e.g. `v0.5.0`) → GitHub Actions builds the image and
 pushes it to `ghcr.io/jheizer/llm-proxy-lanes` tagged with the version and
 `latest`. `PORT` sets the container listen port (compose maps it to the host).
 

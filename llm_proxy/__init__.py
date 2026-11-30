@@ -3,4 +3,4 @@
 Lanes /1../10 in front of UPSTREAM, ranked admission (no preemption),
 engine-aware gating, live WebSocket dashboard at /dashboard.
 """
-__version__ = "3.2.0"
+__version__ = "0.5.0"

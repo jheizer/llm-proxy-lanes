@@ -1,6 +1,6 @@
 [project]
 name = "llm-priority-proxy"
-version = "3.0.0"
+version = "0.5.0"
 description = "Tiered priority proxy (lanes /1../10) for a Strata LLM engine, with live WebSocket dashboard"
 requires-python = ">=3.11"
 dependencies = [
