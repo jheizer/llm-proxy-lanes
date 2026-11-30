@@ -57,8 +57,7 @@ back to safe defaults.
 | `WS_PUSH` | `0.75` | Dashboard WebSocket push interval (s) |
 | `SLOT_TOTAL` | `1` | Engine slots; the proxy counts its own in-flight requests against this — no backend polling |
 | `LANE_COUNT` | `10` | Number of lanes |
-| `DEFAULT_LANE` | `5` | Lane for requests on unrecognized paths |
-| `LANE_ALIASES` | `{"v1": 1}` | Path-prefix alias → lane, e.g. `/v1` runs on lane 1 |
+| `DEFAULT_LANE` | `5` | Lane for requests on unrecognized paths (a bare `/v1/...` lands here) |
 | `LANE_NAMES` | — | Dashboard display names per lane |
 
 **Auth is pure pass-through.** The proxy stores no tokens: whatever `Authorization`
@@ -67,7 +66,7 @@ header your client sends is forwarded to the engine verbatim.
 ## How admission works
 
 1. `SLOT_TOTAL` is configured (default 1). Every request goes through the proxy,
-   so its own `inflight` counter is authoritative: a slot is busy when a proxy
+   so its own `busy_slots` counter is authoritative: a slot is busy when a proxy
    request is in flight. There is no `/slots` polling of the backend.
 2. When a slot frees up, tickets are admitted by **lane rank**: lane 1 before 2,
    2 before 3, … before 10. No wait timers — the best-ranked waiting ticket starts
@@ -82,8 +81,7 @@ header your client sends is forwarded to the engine verbatim.
 | Route | What |
 |---|---|
 | `/{n}/v1/...` | Lane `n`. Strip the prefix and relay to `UPSTREAM`. |
-| `/{alias}/...` | Aliased lanes from `LANE_ALIASES`. |
-| anything else | `DEFAULT_LANE`; path unchanged. |
+| anything else | `DEFAULT_LANE` (default 5); path unchanged — e.g. a bare `/v1/...` from a plain OpenAI client. |
 | `GET /lanes` | Full scheduler state as JSON. |
 | `GET /log` | Last 50 completed runs (time, lane, wait, TTFT, total, bytes, HTTP code, completion tokens). |
 | `GET /dashboard` | Live lane dashboard (WebSocket, auto-reconnect). |
@@ -116,7 +114,7 @@ Publish a GitHub Release tagged `vX.Y.Z` (e.g. `v0.5.0`) → GitHub Actions buil
 the image and pushes it to `ghcr.io/jheizer/llm-proxy-lanes:{tag,latest}`.
 Release-publish is the canonical path because GitHub only gives the workflow full
 packages access when the trigger comes from the web UI, not a fine-grained PAT.
-`PORT` sets the container listen port (compose maps it to the host).
+The container listens on 8111; compose maps the host port `${PORT:-8111}` to it.
 
 ## Requirements
 

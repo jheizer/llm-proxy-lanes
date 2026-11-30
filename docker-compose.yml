@@ -10,6 +10,5 @@ services:
       SLOT_TOTAL: ${SLOT_TOTAL:-1}
       LANE_COUNT: ${LANE_COUNT:-10}
       DEFAULT_LANE: ${DEFAULT_LANE:-5}
-      LANE_ALIASES: ${LANE_ALIASES:-}
       LANE_NAMES: ${LANE_NAMES:-}
     restart: unless-stopped

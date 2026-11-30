@@ -38,10 +38,6 @@ LANE_COUNT = int(os.environ.get("LANE_COUNT", "10"))
 LANES = list(range(1, LANE_COUNT + 1))
 DEFAULT_LANE = int(os.environ.get("DEFAULT_LANE", "5"))
 
-# Path prefix -> lane, e.g. {"v1": 1}. "/{n}/..." numeric lanes always work.
-LANE_ALIASES: dict = {k.lower().strip("/"): int(v)
-                      for k, v in _json_env("LANE_ALIASES", '{"v1": 1}').items()}
-
 # Lane number -> display name on the dashboard.
 LANE_NAMES: dict = {int(k): v for k, v in
                     _json_env("LANE_NAMES", '{"1": "HIGH", "10": "LOW"}').items()}

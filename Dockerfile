@@ -2,10 +2,10 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
+# Single dependency source: pyproject.toml (version comes from llm_proxy/__init__.py)
+COPY pyproject.toml ./
 COPY llm_proxy ./llm_proxy
+RUN pip install --no-cache-dir .
 
 LABEL org.opencontainers.image.source=https://github.com/jheizer/llm-proxy-lanes
 

@@ -2,7 +2,7 @@
 
 Routes:
   /{n}/v1/...  lanes 1..LANE_COUNT (1 = highest rank; no mid-run preemption)
-  aliases      configured in .env (LANE_ALIASES), e.g. /v1 -> lane 1
+  other paths  -> DEFAULT_LANE (e.g. a bare /v1/... from a plain OpenAI client)
   GET /lanes         state JSON
   GET /log           recent-runs ring (last 50)
   GET /dashboard     mini dashboard (WebSocket live)

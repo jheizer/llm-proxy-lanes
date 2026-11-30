@@ -6,24 +6,20 @@ import re
 import time
 from collections import deque
 
-from .settings import (ADMIT_TICK, DEFAULT_LANE, LANES, LANE_ALIASES,
-                       LANE_COUNT, LANE_NAMES, SLOT_TOTAL)
+from .settings import (ADMIT_TICK, DEFAULT_LANE, LANES, LANE_COUNT,
+                       LANE_NAMES, SLOT_TOTAL)
 
 
 def parse_lane(path: str) -> tuple[int, str]:
     """Map a request path to (lane, upstream path).
 
     /7/v1/chat/...  -> lane 7, /v1/chat/...   (numeric lanes 1..LANE_COUNT)
-    /v1/...         -> LANE_ALIASES["v1"] if configured, else default lane
-    anything else   -> DEFAULT_LANE, path unchanged
+    anything else   -> DEFAULT_LANE, path unchanged (a bare /v1/... from a
+                      plain OpenAI client just lands on the default lane)
     """
     m = re.match(r"^/(\d+)(/|$)", path)
     if m and 1 <= int(m.group(1)) <= max(LANES):
         return int(m.group(1)), path[len(m.group(1)) + 1:]
-    first = path.split("/")[1].lower() if len(path) > 1 else ""
-    if first in LANE_ALIASES:
-        rest = path[len(first) + 1:]
-        return LANE_ALIASES[first], rest if rest.startswith("/v1") else path
     return DEFAULT_LANE, path
 
 
