@@ -111,9 +111,11 @@ The run log is in memory; restarts clear it.
 
 ## Releases
 
-Push a tag matching `v*` (e.g. `v0.5.0`) → GitHub Actions builds the image and
-pushes it to `ghcr.io/jheizer/llm-proxy-lanes` tagged with the version and
-`latest`. `PORT` sets the container listen port (compose maps it to the host).
+Publish a GitHub Release tagged `vX.Y.Z` (e.g. `v0.5.0`) → GitHub Actions builds
+the image and pushes it to `ghcr.io/jheizer/llm-proxy-lanes:{tag,latest}`.
+Release-publish is the canonical path because GitHub only gives the workflow full
+packages access when the trigger comes from the web UI, not a fine-grained PAT.
+`PORT` sets the container listen port (compose maps it to the host).
 
 ## Requirements
 
