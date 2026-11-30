@@ -7,7 +7,7 @@ import time
 from collections import deque
 
 from .settings import (DEFAULT_LANE, LANES, LANE_ALIASES, LANE_COUNT,
-                       LANE_NAMES, POLL, UPSTREAM)
+                       LANE_NAMES, POLL, SLOT_TOTAL)
 
 
 def parse_lane(path: str) -> tuple[int, str]:
@@ -28,11 +28,11 @@ def parse_lane(path: str) -> tuple[int, str]:
 
 
 class Scheduler:
-    """Admits POST generations by lane rank whenever the engine is free:
-    lane 1 before 2, 2 before 3, … before lane 10. Nothing starts unless
-    every engine slot reports idle and proxy inflight < slot count (read
-    live from GET /slots), so a run already in progress is NEVER
-    interrupted by a higher lane — rank only decides who takes the next
+    """Admits POST generations by lane rank whenever a slot is free:
+    lane 1 before 2, 2 before 3, … before lane 10. The proxy counts its own
+    in-flight requests against SLOT_TOTAL (no backend /slots polling — all
+    traffic goes through here, so our counter is authoritative). A run already
+    in progress is NEVER interrupted; rank only decides who takes the next
     free slot. No wait timers.
     """
 
@@ -43,9 +43,7 @@ class Scheduler:
         self.completed = {i: 0 for i in LANES}
         self.running = {i: 0 for i in LANES}
         self.inflight = 0
-        self.slot_total = 1
-        self.busy_slots = 0
-        self.engine_busy = False
+        self.slot_total = SLOT_TOTAL
         self.engine_idle_since = time.monotonic()
         self.runlog: deque = deque(maxlen=50)
         self.log_version = 0
@@ -68,43 +66,14 @@ class Scheduler:
             self.inflight -= 1
             self.running[lane] -= 1
             self.completed[lane] += 1
+            if self.inflight == 0:
+                self.engine_idle_since = time.monotonic()
             self.cond.notify_all()
-
-    async def poll_engine(self) -> None:
-        """Track slot count / busy state from the engine's live /slots."""
-        import httpx
-
-        async with httpx.AsyncClient(timeout=5) as client:
-            while True:
-                try:
-                    r = await client.get(f"{UPSTREAM}/slots")
-                    data = r.json()
-                except Exception:
-                    await asyncio.sleep(POLL)
-                    continue
-                if isinstance(data, list):
-                    busy_list = [bool(s.get("is_processing")) for s in data]
-                    total = max(len(data), 1)
-                elif isinstance(data, dict) and "slots" in data:
-                    busy_list = [bool(s.get("is_processing")) for s in data["slots"]]
-                    total = max(int(data.get("total_slots", len(data["slots"]))), 1)
-                else:
-                    await asyncio.sleep(POLL)
-                    continue
-                busy_n = sum(busy_list)
-                async with self.cond:
-                    self.slot_total = total
-                    self.busy_slots = busy_n
-                    busy = busy_n > 0
-                    if busy != self.engine_busy:
-                        self.engine_busy = busy
-                        self.engine_idle_since = None if busy else time.monotonic()
-                await asyncio.sleep(POLL)
 
     async def run(self) -> None:
         while True:
             async with self.cond:
-                while (not self.engine_busy) and self.inflight < self.slot_total:
+                while self.inflight < self.slot_total:
                     # Ranked admission: lowest lane number with a ticket wins
                     # the next free slot. In-progress runs are never preempted.
                     admitted_one = False
@@ -115,6 +84,8 @@ class Scheduler:
                             self.admitted[lane] += 1
                             self.running[lane] += 1
                             self.inflight += 1
+                            if self.inflight == 1:
+                                self.engine_idle_since = None
                             ticket["event"].set()
                             admitted_one = True
                             break
@@ -135,9 +106,9 @@ class Scheduler:
             "lane_count": LANE_COUNT,
             "lane_names": LANE_NAMES,
             "slot_total": self.slot_total,
-            "busy_slots": self.busy_slots,
+            "busy_slots": self.inflight,
             "inflight": self.inflight,
-            "engine_busy": self.engine_busy,
+            "engine_busy": self.inflight > 0,
             "idle_s": None if self.engine_idle_since is None
             else round(now - self.engine_idle_since, 1),
             "queued": {str(i): waiting(i) for i in LANES},

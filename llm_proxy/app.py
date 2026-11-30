@@ -33,7 +33,7 @@ sched = Scheduler()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    tasks = [asyncio.create_task(sched.run()), asyncio.create_task(sched.poll_engine())]
+    tasks = [asyncio.create_task(sched.run())]
     yield
     for t in tasks:
         t.cancel()

@@ -54,8 +54,9 @@ back to safe defaults.
 | Key | Default | Meaning |
 |---|---|---|
 | `UPSTREAM` | `http://127.0.0.1:8080` | Engine base URL (no trailing slash) |
-| `POLL` | `0.5` | How often the engine's `/slots` endpoint is polled |
+| `POLL` | `0.5` | Scheduler admission tick (s) |
 | `WS_PUSH` | `0.75` | Dashboard WebSocket push interval (s) |
+| `SLOT_TOTAL` | `1` | Engine slots; the proxy counts its own in-flight requests against this — no backend polling |
 | `LANE_COUNT` | `10` | Number of lanes |
 | `DEFAULT_LANE` | `5` | Lane for requests on unrecognized paths |
 | `LANE_ALIASES` | `{"v1": 1}` | Path-prefix alias → lane, e.g. `/v1` runs on lane 1 |
@@ -66,9 +67,9 @@ header your client sends is forwarded to the engine verbatim.
 
 ## How admission works
 
-1. The proxy polls the engine's `/slots` every `POLL` seconds. A slot is *busy* when
-   `is_processing` is true. Admission happens **only when every slot is idle** — the
-   proxy never stacks requests onto a saturated engine.
+1. `SLOT_TOTAL` is configured (default 1). Every request goes through the proxy,
+   so its own `inflight` counter is authoritative: a slot is busy when a proxy
+   request is in flight. There is no `/slots` polling of the backend.
 2. When a slot frees up, tickets are admitted by **lane rank**: lane 1 before 2,
    2 before 3, … before 10. No wait timers — the best-ranked waiting ticket starts
    immediately.
@@ -93,9 +94,9 @@ GETs (model lists etc.) are never gated — they don't consume the engine.
 
 ## Dashboard
 
-`http://HOST:8111/dashboard` shows, per lane: **queued** (red — only counts real
+`http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
 blocking, so instant runs don't flash), **started/done** counters, and a yellow glow
-while a request runs on that lane. The banner tracks engine slots: busy/idle, in
+while a request runs on that lane. The banner shows proxy slots busy/idle and in
 flight, idle seconds. Below, a rolling table of the last 50 completed runs:
 
 - `wait` — time in queue before admission

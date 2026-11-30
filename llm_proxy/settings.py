@@ -32,6 +32,7 @@ UPSTREAM = os.environ.get("UPSTREAM", "http://127.0.0.1:8080").rstrip("/")
 
 POLL = float(os.environ.get("POLL", "0.5"))
 WS_PUSH = float(os.environ.get("WS_PUSH", "0.75"))
+SLOT_TOTAL = max(1, int(os.environ.get("SLOT_TOTAL", "1")))
 
 LANE_COUNT = int(os.environ.get("LANE_COUNT", "10"))
 LANES = list(range(1, LANE_COUNT + 1))

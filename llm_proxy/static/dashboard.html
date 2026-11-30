@@ -57,7 +57,7 @@ function render(s){
   document.getElementById("eng").textContent=s.engine_busy?"ENGINE GENERATING":"ENGINE IDLE";
   document.getElementById("eng").style.color=s.engine_busy?"#3ddc84":"#aab4c2";
   document.getElementById("sched").textContent=
-    `engine slots busy ${s.busy_slots}/${s.slot_total} · proxy requests in flight ${s.inflight} · `+
+    `proxy slots busy ${s.busy_slots}/${s.slot_total} · requests in flight ${s.inflight} · `+
     (s.engine_busy ? "generating now" : `idle ${fmtIdle(s.idle_s)}`);
   for(let i=1;i<=built;i++){
     const q=s.queued[String(i)]||0, el=document.getElementById("q"+i);
