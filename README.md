@@ -54,7 +54,7 @@ back to safe defaults.
 | Key | Default | Meaning |
 |---|---|---|
 | `UPSTREAM` | `http://127.0.0.1:8080` | Engine base URL (no trailing slash) |
-| `POLL` | `0.5` | Scheduler admission tick (s) |
+| `ADMIT_TICK` | `0.5` | Fallback wake-up interval for the admission loop (s); admission is normally event-driven |
 | `WS_PUSH` | `0.75` | Dashboard WebSocket push interval (s) |
 | `SLOT_TOTAL` | `1` | Engine slots; the proxy counts its own in-flight requests against this — no backend polling |
 | `LANE_COUNT` | `10` | Number of lanes |
@@ -126,9 +126,9 @@ of this is baked; on the host you only need Docker.
 
 ## Limitations
 
-- Admission is slot-gated per poll (~`POLL` s), so there is a small lag between a
-  ticket arriving and starting — intentional, it is what keeps admission gated
-  on the engine actually being free.
+- Admission is event-driven (the loop wakes the instant a run finishes or a ticket
+  arrives), so a freed slot is taken immediately; `ADMIT_TICK` is only a fallback
+  safety interval.
 - Low lanes can starve under heavy high-lane traffic.
 - True mid-generation preemption requires engine support (cancel-on-disconnect);
   the proxy can only refuse to *start* a run, not interrupt one — by design here.

@@ -6,8 +6,8 @@ import re
 import time
 from collections import deque
 
-from .settings import (DEFAULT_LANE, LANES, LANE_ALIASES, LANE_COUNT,
-                       LANE_NAMES, POLL, SLOT_TOTAL)
+from .settings import (ADMIT_TICK, DEFAULT_LANE, LANES, LANE_ALIASES,
+                       LANE_COUNT, LANE_NAMES, SLOT_TOTAL)
 
 
 def parse_lane(path: str) -> tuple[int, str]:
@@ -41,7 +41,7 @@ class Scheduler:
         self.queues: dict[int, deque] = {i: deque() for i in LANES}
         self.admitted = {i: 0 for i in LANES}
         self.completed = {lane: 0 for lane in LANES}
-        self.wakeup = asyncio.Event()   # set on finish/submit: no blind POLL gap
+        self.wakeup = asyncio.Event()   # set on finish/submit: admission is event-driven
         self.running = {i: 0 for i in LANES}
         self.inflight = 0
         self.slot_total = SLOT_TOTAL
@@ -95,7 +95,7 @@ class Scheduler:
                     if not admitted_one:
                         break
             try:
-                await asyncio.wait_for(self.wakeup.wait(), timeout=POLL)
+                await asyncio.wait_for(self.wakeup.wait(), timeout=ADMIT_TICK)
             except asyncio.TimeoutError:
                 pass
             self.wakeup.clear()
