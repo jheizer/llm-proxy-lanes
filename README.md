@@ -1,4 +1,4 @@
-# llm-proxy
+# llm-proxy-lanes
 
 A tiny priority proxy for a **single-slot (or few-slot) local LLM engine** shared by
 several agents and humans. Instead of everyone fighting for the one GPU slot, each
@@ -6,7 +6,7 @@ consumer gets a numbered **lane**, and the engine always serves the highest-prio
 lane that has work — without ever interrupting a run already in progress.
 
 ```
-agents / humans ──> llm-proxy :8111 ──> OpenAI-compatible engine (llama.cpp, Strata, vLLM, ...)
+agents / humans ──> llm-proxy-lanes :8111 ──> OpenAI-compatible engine (llama.cpp, Strata, vLLM, ...)
                    /1 /2 ... /10        UPSTREAM from .env
 ```
 
@@ -14,7 +14,7 @@ agents / humans ──> llm-proxy :8111 ──> OpenAI-compatible engine (llama.
 
 Local engines expose `/slots`: N slots doing work at a time. When an interactive chat
 and five background agents hit the same engine, the chat gets evicted mid-generation.
-llm-proxy serializes access: requests are admitted only while slots are free, highest
+llm-proxy-lanes serializes access: requests are admitted only while slots are free, highest
 lane first — so background automation never degrades your live conversation, but a
 generation that already started always finishes undisturbed.
 
@@ -24,7 +24,7 @@ The container image is built automatically on every `v*` tag and published to
 GitHub Container Registry:
 
 ```bash
-docker run -d --name llm-proxy \
+docker run -d --name llm-proxy-lanes \
   -p 8111:8111 \
   -e UPSTREAM=http://ENGINE:8080 \
   ghcr.io/jheizer/llm-proxy-lanes:latest
@@ -41,7 +41,7 @@ Point any OpenAI-compatible client at `http://HOST:8111/{lane}/v1` — e.g. lane
 `http://HOST:8111/7/v1/chat/completions`. Everything below `/v1` is relayed untouched
 (models, chat, responses, …).
 
-Building from source: `docker build -t llm-proxy .` — no other deployment method
+Building from source: `docker build -t llm-proxy-lanes .` — no other deployment method
 is supported.
 
 ## Configuration

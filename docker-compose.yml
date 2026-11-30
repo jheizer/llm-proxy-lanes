@@ -1,7 +1,10 @@
+name: llm-proxy-lanes
+
 services:
-  llm-proxy:
+  llm-proxy-lanes:
     image: ghcr.io/jheizer/llm-proxy-lanes:latest
     build: .
+    container_name: llm-proxy-lanes
     ports:
       - "${PORT:-8111}:8111"
     environment:
