@@ -95,8 +95,8 @@ GETs (model lists etc.) are never gated — they don't consume the engine.
 
 `http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
 blocking, so instant runs don't flash), **started/done** counters, and a yellow glow
-while a request runs on that lane. The banner shows proxy slots busy/idle and in
-flight, idle seconds. Below, a rolling table of the last 50 completed runs:
+while a request runs on that lane. The banner shows proxy slots busy/total and
+idle seconds. Below, a rolling table of the last 50 completed runs:
 
 - `wait` — time in queue before admission
 - `ttft` — time to first token (streaming) / response (non-streaming)
