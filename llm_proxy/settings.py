@@ -30,7 +30,7 @@ def _json_env(name: str, default: str) -> dict:
 
 UPSTREAM = os.environ.get("UPSTREAM", "http://127.0.0.1:8080").rstrip("/")
 
-ADMIT_TICK = float(os.environ.get("ADMIT_TICK", "0.5"))
+ADMIT_TICK = 0.5  # fallback wake-up for the admission loop (s); admission is event-driven
 WS_PUSH = float(os.environ.get("WS_PUSH", "0.75"))
 SLOT_TOTAL = max(1, int(os.environ.get("SLOT_TOTAL", "1")))
 
