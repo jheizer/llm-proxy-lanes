@@ -7,6 +7,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY llm_proxy ./llm_proxy
 
+LABEL org.opencontainers.image.source=https://github.com/jheizer/llm-proxy-lanes
+
 ENV PORT=8111 \
     UPSTREAM=http://127.0.0.1:8080
 
