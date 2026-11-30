@@ -53,12 +53,13 @@ function build(s){
 }
 function render(s){
   build(s);
-  document.getElementById("dot").className="dot"+(s.engine_busy?" on":"");
-  document.getElementById("eng").textContent=s.engine_busy?"ENGINE GENERATING":"ENGINE IDLE";
-  document.getElementById("eng").style.color=s.engine_busy?"#3ddc84":"#aab4c2";
+  const busy=s.busy_slots>0;
+  document.getElementById("dot").className="dot"+(busy?" on":"");
+  document.getElementById("eng").textContent=busy?"ENGINE GENERATING":"ENGINE IDLE";
+  document.getElementById("eng").style.color=busy?"#3ddc84":"#aab4c2";
   document.getElementById("sched").textContent=
     `proxy slots busy ${s.busy_slots}/${s.slot_total} · `+
-    (s.engine_busy ? "generating now" : `idle ${fmtIdle(s.idle_s)}`);
+    (busy ? "generating now" : `idle ${fmtIdle(s.idle_s)}`);
   for(let i=1;i<=built;i++){
     const q=s.queued[String(i)]||0, el=document.getElementById("q"+i);
     el.textContent=q; el.className=q?"n":"n q0";

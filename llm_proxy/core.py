@@ -43,9 +43,9 @@ class Scheduler:
         self.completed = {lane: 0 for lane in LANES}
         self.wakeup = asyncio.Event()   # set on finish/submit: admission is event-driven
         self.running = {i: 0 for i in LANES}
-        self.inflight = 0
+        self.busy_slots = 0
         self.slot_total = SLOT_TOTAL
-        self.engine_idle_since = time.monotonic()
+        self.idle_since = time.monotonic()
         self.runlog: deque = deque(maxlen=50)
         self.log_version = 0
 
@@ -65,18 +65,18 @@ class Scheduler:
 
     async def finish(self, lane: int) -> None:
         async with self.cond:
-            self.inflight -= 1
+            self.busy_slots -= 1
             self.running[lane] -= 1
             self.completed[lane] += 1
-            if self.inflight == 0:
-                self.engine_idle_since = time.monotonic()
+            if self.busy_slots == 0:
+                self.idle_since = time.monotonic()
             self.wakeup.set()
             self.cond.notify_all()
 
     async def run(self) -> None:
         while True:
             async with self.cond:
-                while self.inflight < self.slot_total:
+                while self.busy_slots < self.slot_total:
                     # Ranked admission: lowest lane number with a ticket wins
                     # the next free slot. In-progress runs are never preempted.
                     admitted_one = False
@@ -86,9 +86,9 @@ class Scheduler:
                             ticket = q.popleft()
                             self.admitted[lane] += 1
                             self.running[lane] += 1
-                            self.inflight += 1
-                            if self.inflight == 1:
-                                self.engine_idle_since = None
+                            self.busy_slots += 1
+                            if self.busy_slots == 1:
+                                self.idle_since = None
                             ticket["event"].set()
                             admitted_one = True
                             break
@@ -113,11 +113,9 @@ class Scheduler:
             "lane_count": LANE_COUNT,
             "lane_names": LANE_NAMES,
             "slot_total": self.slot_total,
-            "busy_slots": self.inflight,
-            "inflight": self.inflight,
-            "engine_busy": self.inflight > 0,
-            "idle_s": None if self.engine_idle_since is None
-            else round(now - self.engine_idle_since, 1),
+            "busy_slots": self.busy_slots,
+            "idle_s": None if self.idle_since is None
+            else round(now - self.idle_since, 1),
             "queued": {str(i): waiting(i) for i in LANES},
             "running": {str(i): self.running[i] for i in LANES},
             "admitted": {str(i): self.admitted[i] for i in LANES},
