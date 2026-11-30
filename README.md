@@ -84,6 +84,7 @@ header your client sends is forwarded to the engine verbatim.
 | anything else | `DEFAULT_LANE` (default 5); path unchanged — e.g. a bare `/v1/...` from a plain OpenAI client. |
 | `GET /lanes` | Full scheduler state as JSON. |
 | `GET /log` | Last 50 completed runs (time, lane, wait, TTFT, total, bytes, HTTP code, completion tokens). |
+| `GET /health` | Liveness + scheduler counters + upstream reachability (cached probe, ≤1 per 10s). Always 200; `status` is `ok` or `degraded`. |
 | `GET /dashboard` | Live lane dashboard (WebSocket, auto-reconnect). |
 | `WS /ws` | State frames every `WS_PUSH` seconds. |
 
@@ -107,6 +108,24 @@ idle seconds. Below, a rolling table of the last 50 completed runs:
   real error (≥400)
 
 The run log is in memory; restarts clear it.
+
+## Monitoring
+
+`docker compose ps` shows the container health (`healthy` ~10s after start); the
+healthcheck hits `/health` every 30s and tests only that the proxy itself answers,
+so an engine outage never restart-loops the proxy.
+
+```
+curl http://HOST:8111/health
+{"status":"ok","version":"0.5.0","busy_slots":0,"slot_total":1,"idle_s":4.2,
+ "queued":0,"running":0,
+ "upstream":{"url":"http://10.0.0.156:8080","reachable":true,"detail":"HTTP 200","probe_age_s":1.3}}
+```
+
+`status: "degraded"` means the engine is not answering `/v1/models` — the proxy is
+still queueing and will resume when the engine returns. Alert on that field, not on
+container health. The upstream probe is cached ≤10s, so polling `/health` freely
+does not hammer the engine.
 
 ## Releases
 

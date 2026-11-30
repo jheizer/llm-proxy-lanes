@@ -5,6 +5,7 @@ Routes:
   other paths  -> DEFAULT_LANE (e.g. a bare /v1/... from a plain OpenAI client)
   GET /lanes         state JSON
   GET /log           recent-runs ring (last 50)
+  GET /health        liveness + cached upstream reachability (for Docker/monitors)
   GET /dashboard     mini dashboard (WebSocket live)
   WS   /ws           state frames ~WS_PUSH
   everything else    passthrough to UPSTREAM (GET never gated)
@@ -69,6 +70,52 @@ async def lanes_state():
 @app.get("/log")
 async def run_log():
     return JSONResponse({"version": sched.log_version, "runs": list(sched.runlog)})
+
+
+# Upstream reachability is probed lazily and cached, so a monitor polling /health
+# every few seconds never turns into an engine request storm.
+_PROBE_TTL = 10.0
+_probe = {"ts": 0.0, "reachable": False, "detail": "not probed yet"}
+
+
+@app.get("/health")
+async def health():
+    """Always HTTP 200 (the proxy is up); `status` says whether the engine answers.
+
+    Docker must not restart-loop on an engine outage — restarting the proxy cannot
+    fix the upstream — so monitors/alerts read `status`/`upstream` instead of the code.
+    """
+    now = time.time()
+    if now - _probe["ts"] > _PROBE_TTL:
+        _probe["ts"] = now
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                r = await client.get(UPSTREAM + "/v1/models")
+                _probe["reachable"] = r.status_code < 400
+                _probe["detail"] = f"HTTP {r.status_code}"
+        except Exception as exc:
+            _probe["reachable"] = False
+            _probe["detail"] = type(exc).__name__
+
+    st = sched.state()
+    return JSONResponse(
+        {
+            "status": "ok" if _probe["reachable"] else "degraded",
+            "version": __version__,
+            "busy_slots": st["busy_slots"],
+            "slot_total": st["slot_total"],
+            "idle_s": st["idle_s"],
+            "queued": sum(st["queued"].values()),
+            "running": sum(st["running"].values()),
+            "upstream": {
+                "url": UPSTREAM,
+                "reachable": _probe["reachable"],
+                "detail": _probe["detail"],
+                "probe_age_s": round(now - _probe["ts"], 1),
+            },
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.websocket("/ws")

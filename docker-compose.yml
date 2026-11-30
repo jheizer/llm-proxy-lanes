@@ -12,3 +12,14 @@ services:
       DEFAULT_LANE: ${DEFAULT_LANE:-5}
       LANE_NAMES: ${LANE_NAMES:-}
     restart: unless-stopped
+    healthcheck:
+      # Liveness of the proxy only: an engine outage must not flap this container
+      # (restarting the proxy can't fix the engine). Engine state is in /health's
+      # `status` field. python ships in the image; slim has no curl.
+      test:
+        - CMD-SHELL
+        - "python -c \"import json,os,urllib.request as u; d=json.load(u.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8111')+'/health', timeout=4)); exit(0 if isinstance(d, dict) else 1)\""
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 10s
