@@ -31,6 +31,11 @@ def _json_env(name: str, default: str) -> dict:
 UPSTREAM = os.environ.get("UPSTREAM", "http://127.0.0.1:8080").rstrip("/")
 
 ADMIT_TICK = 0.5  # fallback wake-up for the admission loop (s); admission is event-driven
+# Hold a LOWER-priority lane (bigger number) this long before it may take a slot,
+# when a higher-priority lane is running or just finished — gives that level a
+# chance to queue the next request of its own conversation before background work
+# jumps in. 0 disables the gate. Same or higher priority never waits on this.
+YIELD_DELAY = max(0.0, float(os.environ.get("YIELD_DELAY", "1")))
 WS_PUSH = float(os.environ.get("WS_PUSH", "0.75"))
 SLOT_TOTAL = max(1, int(os.environ.get("SLOT_TOTAL", "1")))
 

@@ -56,6 +56,7 @@ back to safe defaults.
 | `UPSTREAM` | `http://127.0.0.1:8080` | Engine base URL (no trailing slash) |
 | `WS_PUSH` | `0.75` | Dashboard WebSocket push interval (s) |
 | `SLOT_TOTAL` | `1` | Engine slots; the proxy counts its own in-flight requests against this — no backend polling |
+| `YIELD_DELAY` | `1` | Seconds a LOWER-priority lane waits before taking a slot when a higher-priority lane is running or just finished — gives that level a chance to submit the next turn of its conversation first. `0` disables. Never applies to same/higher priority |
 | `LANE_COUNT` | `10` | Number of lanes |
 | `DEFAULT_LANE` | `5` | Lane for requests on unrecognized paths (a bare `/v1/...` lands here) |
 | `LANE_NAMES` | — | Dashboard display names per lane |
@@ -69,8 +70,12 @@ header your client sends is forwarded to the engine verbatim.
    so its own `busy_slots` counter is authoritative: a slot is busy when a proxy
    request is in flight. There is no `/slots` polling of the backend.
 2. When a slot frees up, tickets are admitted by **lane rank**: lane 1 before 2,
-   2 before 3, … before 10. No wait timers — the best-ranked waiting ticket starts
-   immediately.
+   2 before 3, … before 10. The one exception is the **yield gate**
+   (`YIELD_DELAY`, default 1s): a ticket on a lower-priority lane is held that
+   long when a higher-priority lane is running or just finished, so the active
+   conversation gets first crack at the slot for its next request instead of a
+   background job jumping in the instant the slot frees. The hold is stamped once
+   per ticket, so a background lane can never be starved past one `YIELD_DELAY`.
 3. **No preemption.** A higher lane may cut in line for the *next free slot*, but a
    run already in progress is never interrupted, no matter how high the newcomer is.
 4. Offered concurrency equals real engine slots — extra requests queue, they don't
