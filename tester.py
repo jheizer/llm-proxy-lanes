@@ -33,9 +33,10 @@ def hit(base: str, lane: int, tokens: int, results: dict, idx: int) -> None:
     t0 = time.time()
     try:
         with urllib.request.urlopen(req, timeout=600) as r:
-            results[idx] = (lane, r.status, round(time.time() - t0, 1))
+            results[idx] = (lane, r.status, round(time.time() - t0, 1), "")
     except Exception as e:  # noqa: BLE001 - tester wants to report anything
-        results[idx] = (lane, "ERR", str(e))
+        # keep the tuple shape uniform (float seconds) so sorting can't compare str to int
+        results[idx] = (lane, "ERR", -1.0, str(e)[:120])
 
 
 def main() -> None:
@@ -76,8 +77,10 @@ def main() -> None:
 
     ok = sum(1 for v in results.values() if v[1] == 200)
     print(f"\ndone: {ok}/{total} OK")
-    for lane, status, secs in sorted(results.values()):
-        print(f"  lane {lane:>2}  {status}  {secs}")
+    # sort key is type-safe: lane, status as text, seconds (errors sort last at -1.0)
+    for lane, status, secs, note in sorted(results.values(),
+                                           key=lambda r: (r[0], str(r[1]), r[2])):
+        print(f"  lane {lane:>2}  {status}  {secs}" + (f"  {note}" if note else ""))
 
 
 if __name__ == "__main__":
