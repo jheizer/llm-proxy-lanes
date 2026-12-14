@@ -6,7 +6,7 @@ h1{font-size:14px;letter-spacing:1.5px;color:#8ab4f8;margin:0 0 12px}
 .top{display:flex;gap:16px;align-items:center;font-size:12px;color:#aab4c2;margin-bottom:14px;flex-wrap:wrap}
 .dot{width:10px;height:10px;border-radius:50%;background:#3a4350;display:inline-block}
 .dot.on{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
 h2{font-size:11px;letter-spacing:1.2px;color:#8ab4f8;margin:22px 0 8px;text-transform:uppercase}
 table{border-collapse:collapse;width:100%;font-size:11px}
 th{color:#66707f;text-align:left;font-weight:400;padding:4px 10px 6px;border-bottom:1px solid #1f2733;text-transform:uppercase;letter-spacing:.6px}
@@ -21,7 +21,7 @@ td.ln{color:#3ddc84}
 .n{font-size:26px;font-weight:700;line-height:1.1}
 .n.q0{color:#3a4350}
 .n.q{color:#f5c542}
-.sub{font-size:11px;color:#8b96a5;margin-top:4px}
+.sub{font-size:11px;color:#8b96a5;margin-top:4px;white-space:nowrap}
 .tag{color:#8ab4f8}
 </style></head><body>
 <h1>LLM PROXY LANES<span id=mdl class=tag></span></h1>
@@ -47,7 +47,7 @@ function build(s){
     const d=document.createElement("div");d.className="lane";
     d.innerHTML=`<div class=lbl>lane ${i}${names[i]?` <span class=tag>${names[i]}</span>`:""}</div>
     <div class="n q0" id=q${i}>0</div><div class=lbl>queued</div>
-    <div class=sub>started <span id=a${i}>0</span> · done <span id=c${i}>0</span></div>`;
+    <div class=sub>completed <span id=c${i}>0</span></div>`;
     grid.appendChild(d);cells.push(d);
   }
 }
@@ -70,7 +70,6 @@ function render(s){
     el.textContent=q; el.className=q?"n":"n q0";
     cells[i-1].classList.toggle("busy",q>0);
     cells[i-1].classList.toggle("running",(s.running[String(i)]||0)>0);
-    document.getElementById("a"+i).textContent=s.admitted[String(i)]||0;
     document.getElementById("c"+i).textContent=s.completed[String(i)]||0;
   }
   if(s.log_version!==lastLog){lastLog=s.log_version;fetchLog();}
