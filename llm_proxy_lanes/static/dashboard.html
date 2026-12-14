@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8">
-<title>lane dashboard</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>llm-proxy-lanes</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{background:#0b0e14;color:#d8dee9;font-family:ui-monospace,Menlo,Consolas,monospace;margin:16px}
 h1{font-size:14px;letter-spacing:1.5px;color:#8ab4f8;margin:0 0 12px}
@@ -24,7 +24,7 @@ td.ln{color:#3ddc84}
 .sub{font-size:11px;color:#8b96a5;margin-top:4px}
 .tag{color:#8ab4f8}
 </style></head><body>
-<h1>LLM PROXY LANES</h1>
+<h1>LLM PROXY LANES<span id=mdl class=tag></span></h1>
 <div class="top"><span><span id=dot class=dot></span> <span id=eng>…</span></span>
 <span id=sched></span><span id=conn></span></div>
 <div class=grid id=grid></div>
@@ -53,6 +53,11 @@ function build(s){
 }
 function render(s){
   build(s);
+  const up=s.upstream||{};
+  const name=up.model||"";
+  const more=(up.models&&up.models.length>1)?` +${up.models.length-1}`:"";
+  document.getElementById("mdl").textContent=name?` — ${name}${more}`:"";
+  document.title=name?`llm-proxy-lanes — ${name}`:"llm-proxy-lanes";
   const busy=s.busy_slots>0;
   document.getElementById("dot").className="dot"+(busy?" on":"");
   document.getElementById("eng").textContent=busy?"ENGINE GENERATING":"ENGINE IDLE";

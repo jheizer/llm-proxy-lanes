@@ -89,9 +89,9 @@ header your client sends is forwarded to the engine verbatim.
 | anything else | `DEFAULT_LANE` (default 5); path unchanged — e.g. a bare `/v1/...` from a plain OpenAI client. |
 | `GET /lanes` | Full scheduler state as JSON. |
 | `GET /log` | Last 50 completed runs (time, lane, wait, TTFT, total, bytes, HTTP code, completion tokens). |
-| `GET /health` | Liveness + scheduler counters + upstream reachability (cached probe, ≤1 per 10s). Always 200; `status` is `ok` or `degraded`. |
-| `GET /dashboard` | Live lane dashboard (WebSocket, auto-reconnect). |
-| `WS /ws` | State frames every `WS_PUSH` seconds. |
+| `GET /health` | Liveness + scheduler counters + upstream reachability and served model name(s) (cached probe, ≤1 per 10s). Always 200; `status` is `ok` or `degraded`. |
+| `GET /dashboard` | Live lane dashboard (WebSocket, auto-reconnect). Header shows the engine's model name. |
+| `WS /ws` | State frames every `WS_PUSH` seconds, including `upstream` (url, reachable, `model`, `models`). |
 
 GETs (model lists etc.) are never gated — they don't consume the engine.
 
@@ -100,8 +100,12 @@ GETs (model lists etc.) are never gated — they don't consume the engine.
 `http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
 blocking, so instant runs don't flash), **started/done** counters, a yellow
 outline while that lane has queue and a green glow while a request runs on it.
-The banner shows proxy slots busy/total and
-idle seconds. Below, a rolling table of the last 50 completed runs:
+The header reads `LLM PROXY LANES — <model>`: the model name comes from the
+engine's `/v1/models` (the entry it reports as `loaded`), so with several
+proxies/engines on the LAN you can tell at a glance which weights this one
+fronts. The browser tab title carries the same name. The banner shows proxy
+slots busy/total and idle seconds. Below, a rolling table of the last 50
+completed runs:
 
 - `wait` — time in queue before admission
 - `ttft` — time to first token (streaming) / response (non-streaming)
@@ -124,8 +128,13 @@ so an engine outage never restart-loops the proxy.
 curl http://HOST:8111/health
 {"status":"ok","version":"0.5.0","busy_slots":0,"slot_total":1,"idle_s":4.2,
  "queued":0,"running":0,
- "upstream":{"url":"http://10.0.0.156:8080","reachable":true,"detail":"HTTP 200","probe_age_s":1.3}}
+ "upstream":{"url":"http://10.0.0.156:8080","reachable":true,"detail":"HTTP 200",
+  "model":"qwen4-35b-a3b-gsq-rco-iq3_s","models":["qwen4-35b-a3b-gsq-rco-iq3_s"],
+  "probe_age_s":1.3}}
 ```
+
+`upstream.model` is the served model name (null while the engine is unreachable),
+harvested from the same cached `/v1/models` probe — no extra engine traffic.
 
 `status: "degraded"` means the engine is not answering `/v1/models` — the proxy is
 still queueing and will resume when the engine returns. Alert on that field, not on

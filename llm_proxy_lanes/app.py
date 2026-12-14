@@ -73,9 +73,57 @@ async def run_log():
 
 
 # Upstream reachability is probed lazily and cached, so a monitor polling /health
-# every few seconds never turns into an engine request storm.
+# every few seconds never turns into an engine request storm. The same probe
+# harvests the served model name(s) from /v1/models — free, and it tells an
+# operator which engine/weights this proxy fronts when several are running.
 _PROBE_TTL = 10.0
-_probe = {"ts": 0.0, "reachable": False, "detail": "not probed yet"}
+_probe: dict = {"ts": 0.0, "reachable": False, "detail": "not probed yet",
+                "model": None, "models": []}
+
+
+async def _probe_upstream() -> None:
+    """Refresh the cached engine probe (reachability + served model names)."""
+    now = time.time()
+    if now - _probe["ts"] <= _PROBE_TTL:
+        return
+    _probe["ts"] = now
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            r = await client.get(UPSTREAM + "/v1/models")
+            _probe["reachable"] = r.status_code < 400
+            _probe["detail"] = f"HTTP {r.status_code}"
+            if _probe["reachable"]:
+                try:
+                    data = r.json().get("data") or []
+                except Exception:
+                    data = []
+                ids = [m["id"] for m in data
+                       if isinstance(m, dict) and m.get("id")]
+                # prefer a model the engine reports as loaded over a catalog entry
+                loaded = [m["id"] for m in data if isinstance(m, dict)
+                          and (m.get("status") or {}).get("value") == "loaded"
+                          and m.get("id")]
+                _probe["models"] = ids
+                _probe["model"] = (loaded or ids or [None])[0]
+            else:
+                _probe["models"] = []
+                _probe["model"] = None
+    except Exception as exc:
+        _probe["reachable"] = False
+        _probe["detail"] = type(exc).__name__
+        _probe["models"] = []
+        _probe["model"] = None
+
+
+def _upstream_view(now: float) -> dict:
+    return {
+        "url": UPSTREAM,
+        "reachable": _probe["reachable"],
+        "detail": _probe["detail"],
+        "model": _probe["model"],
+        "models": _probe["models"],
+        "probe_age_s": round(now - _probe["ts"], 1),
+    }
 
 
 @app.get("/health")
@@ -85,18 +133,8 @@ async def health():
     Docker must not restart-loop on an engine outage — restarting the proxy cannot
     fix the upstream — so monitors/alerts read `status`/`upstream` instead of the code.
     """
+    await _probe_upstream()
     now = time.time()
-    if now - _probe["ts"] > _PROBE_TTL:
-        _probe["ts"] = now
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                r = await client.get(UPSTREAM + "/v1/models")
-                _probe["reachable"] = r.status_code < 400
-                _probe["detail"] = f"HTTP {r.status_code}"
-        except Exception as exc:
-            _probe["reachable"] = False
-            _probe["detail"] = type(exc).__name__
-
     st = sched.state()
     return JSONResponse(
         {
@@ -107,12 +145,7 @@ async def health():
             "idle_s": st["idle_s"],
             "queued": sum(st["queued"].values()),
             "running": sum(st["running"].values()),
-            "upstream": {
-                "url": UPSTREAM,
-                "reachable": _probe["reachable"],
-                "detail": _probe["detail"],
-                "probe_age_s": round(now - _probe["ts"], 1),
-            },
+            "upstream": _upstream_view(now),
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -123,7 +156,8 @@ async def ws_dashboard(websocket: WebSocket):
     await websocket.accept()
     try:
         while True:
-            await websocket.send_json(sched.state())
+            await _probe_upstream()   # cached: at most one engine hit per _PROBE_TTL
+            await websocket.send_json({**sched.state(), "upstream": _upstream_view(time.time())})
             await asyncio.sleep(WS_PUSH)
     except Exception:
         pass
