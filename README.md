@@ -10,6 +10,12 @@ agents / humans ──> llm-proxy-lanes :8111 ──> OpenAI-compatible engine (
                    /1 /2 ... /10        UPSTREAM from .env
 ```
 
+![llm-proxy-lanes dashboard](docs/dashboard.png)
+
+*Live dashboard (`/dashboard`): lane queue depth and counters, engine/slot status, and
+the last 50 runs. The header names the model this proxy fronts — handy when several
+engines are running.*
+
 ## Why
 
 Local engines expose `/slots`: N slots doing work at a time. When an interactive chat
