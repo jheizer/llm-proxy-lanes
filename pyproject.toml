@@ -1,5 +1,6 @@
 [project]
 name = "llm-proxy-lanes"
+license = "MIT"
 dynamic = ["version"]
 description = "Tiered priority proxy (lanes /1../10) for a Strata LLM engine, with live WebSocket dashboard"
 requires-python = ">=3.11"
