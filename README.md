@@ -26,18 +26,6 @@ generation that already started always finishes undisturbed.
 
 ## Quick start (Docker)
 
-The container image is built automatically on every `v*` tag and published to
-GitHub Container Registry:
-
-```bash
-docker run -d --name llm-proxy-lanes \
-  -p 8111:8111 \
-  -e UPSTREAM=http://ENGINE:8080 \
-  ghcr.io/jheizer/llm-proxy-lanes:latest
-```
-
-Or with compose (reads `.env` for interpolation — copy `.env.example`):
-
 ```bash
 cp .env.example .env    # edit UPSTREAM + lane names
 docker compose up -d
@@ -70,6 +58,30 @@ back to safe defaults.
 **Auth is pure pass-through.** The proxy stores no tokens: whatever `Authorization`
 header your client sends is forwarded to the engine verbatim.
 
+
+## Dashboard
+
+`http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
+blocking, so instant runs don't flash), **started/done** counters, a yellow
+outline while that lane has queue and a green glow while a request runs on it.
+The header reads `LLM PROXY LANES — <model>`: the model name comes from the
+engine's `/v1/models` (the entry it reports as `loaded`), so with several
+proxies/engines on the LAN you can tell at a glance which weights this one
+fronts. The browser tab title carries the same name. The banner shows proxy
+slots busy/total and idle seconds. Below, a rolling table of the last 50
+completed runs:
+
+- `wait` — time in queue before admission
+- `ttft` — time to first token (streaming) / response (non-streaming)
+- `total` — full request duration
+- `size` — response bytes
+- `tok` — completion tokens (for streaming, the proxy injects
+  `stream_options.include_usage` unless the client already set it)
+- `code` — HTTP status; grey `cut` means the client hung up mid-stream, red is a
+  real error (≥400)
+
+The run log is in memory; restarts clear it.
+
 ## How admission works
 
 1. `SLOT_TOTAL` is configured (default 1). Every request goes through the proxy,
@@ -100,72 +112,3 @@ header your client sends is forwarded to the engine verbatim.
 | `WS /ws` | State frames every `WS_PUSH` seconds, including `upstream` (url, reachable, `model`, `models`). |
 
 GETs (model lists etc.) are never gated — they don't consume the engine.
-
-## Dashboard
-
-`http://HOST:8111/dashboard` shows, per lane: **queued** (only counts real
-blocking, so instant runs don't flash), **started/done** counters, a yellow
-outline while that lane has queue and a green glow while a request runs on it.
-The header reads `LLM PROXY LANES — <model>`: the model name comes from the
-engine's `/v1/models` (the entry it reports as `loaded`), so with several
-proxies/engines on the LAN you can tell at a glance which weights this one
-fronts. The browser tab title carries the same name. The banner shows proxy
-slots busy/total and idle seconds. Below, a rolling table of the last 50
-completed runs:
-
-- `wait` — time in queue before admission
-- `ttft` — time to first token (streaming) / response (non-streaming)
-- `total` — full request duration
-- `size` — response bytes
-- `tok` — completion tokens (for streaming, the proxy injects
-  `stream_options.include_usage` unless the client already set it)
-- `code` — HTTP status; grey `cut` means the client hung up mid-stream, red is a
-  real error (≥400)
-
-The run log is in memory; restarts clear it.
-
-## Monitoring
-
-`docker compose ps` shows the container health (`healthy` ~10s after start); the
-healthcheck hits `/health` every 30s and tests only that the proxy itself answers,
-so an engine outage never restart-loops the proxy.
-
-```
-curl http://HOST:8111/health
-{"status":"ok","version":"0.5.0","busy_slots":0,"slot_total":1,"idle_s":4.2,
- "queued":0,"running":0,
- "upstream":{"url":"http://10.0.0.156:8080","reachable":true,"detail":"HTTP 200",
-  "model":"qwen4-35b-a3b-gsq-rco-iq3_s","models":["qwen4-35b-a3b-gsq-rco-iq3_s"],
-  "probe_age_s":1.3}}
-```
-
-`upstream.model` is the served model name (null while the engine is unreachable),
-harvested from the same cached `/v1/models` probe — no extra engine traffic.
-
-`status: "degraded"` means the engine is not answering `/v1/models` — the proxy is
-still queueing and will resume when the engine returns. Alert on that field, not on
-container health. The upstream probe is cached ≤10s, so polling `/health` freely
-does not hammer the engine.
-
-## Releases
-
-Publish a GitHub Release tagged `vX.Y.Z` (e.g. `v0.5.0`) → GitHub Actions builds
-the image and pushes it to `ghcr.io/jheizer/llm-proxy-lanes:{tag,latest}`.
-Release-publish is the canonical path because GitHub only gives the workflow full
-packages access when the trigger comes from the web UI, not a fine-grained PAT.
-The container listens on 8111; compose maps the host port `${PORT:-8111}` to it.
-
-## Requirements
-
-Python 3.11+, `fastapi`, `uvicorn[standard]` (the `standard` extra is required for
-WebSockets — plain uvicorn has no WS library), `httpx`. Inside the container all
-of this is baked; on the host you only need Docker.
-
-## Limitations
-
-- Admission is event-driven (the loop wakes the instant a run finishes or a ticket
-  arrives), so a freed slot is taken immediately; a 0.5s fallback wake-up is
-  hardcoded as a safety net, and no backend endpoint is ever polled.
-- Low lanes can starve under heavy high-lane traffic.
-- True mid-generation preemption requires engine support (cancel-on-disconnect);
-  the proxy can only refuse to *start* a run, not interrupt one — by design here.
