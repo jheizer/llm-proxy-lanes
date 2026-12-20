@@ -35,9 +35,6 @@ Point any OpenAI-compatible client at `http://HOST:8111/{lane}/v1` — e.g. lane
 `http://HOST:8111/7/v1/chat/completions`. Everything below `/v1` is relayed untouched
 (models, chat, responses, …).
 
-Building from source: `docker build -t llm-proxy-lanes .` — no other deployment method
-is supported.
-
 ## Configuration
 
 All site-specific values are environment variables (`docker run -e ...` / compose
