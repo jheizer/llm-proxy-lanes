@@ -27,7 +27,9 @@ generation that already started always finishes undisturbed.
 ## Quick start (Docker)
 
 ```bash
-cp .env.example .env    # edit UPSTREAM + lane names
+wget -O docker-compose.yml https://raw.githubusercontent.com/jheizer/llm-proxy-lanes/master/docker-compose.yml
+wget -O .env https://raw.githubusercontent.com/jheizer/llm-proxy-lanes/master/.env.example
+nano .env    # edit UPSTREAM + lane names
 docker compose up -d
 ```
 
