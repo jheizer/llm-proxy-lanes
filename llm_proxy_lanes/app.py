@@ -62,6 +62,29 @@ def _resp_headers(resp: httpx.Response) -> dict:
     return headers
 
 
+async def _submit_with_disconnect(request: Request, lane: int) -> float | None:
+    """Wait for admission, removing the ticket if the client disconnects."""
+    task = asyncio.create_task(sched.submit(lane))
+    try:
+        while True:
+            if task.done():
+                return await task
+            if await request.is_disconnected():
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                # If admission won just before the disconnect, release that
+                # reservation; a cancelled submit already cleaned itself up.
+                if not task.cancelled() and task.exception() is None:
+                    await sched.finish(lane)
+                return None
+            await asyncio.sleep(0.05)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 @app.get("/lanes")
 async def lanes_state():
     return JSONResponse(sched.state())
@@ -184,7 +207,9 @@ async def proxy(request: Request, path: str):
                     body = json.dumps(data).encode()
             except Exception:
                 pass
-        wait = await sched.submit(lane)
+        wait = await _submit_with_disconnect(request, lane)
+        if wait is None:
+            return Response(status_code=499)
         t_start = time.monotonic()
         stats = {"first": None, "bytes": 0, "tail": b"", "ok": False}
         client = httpx.AsyncClient(timeout=httpx.Timeout(1800.0, connect=10.0))

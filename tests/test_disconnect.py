@@ -97,6 +97,14 @@ class FakeRequest:
             "stream": False,
         }).encode()
 
+    async def is_disconnected(self):
+        return False
+
+
+class DisconnectedRequest(FakeRequest):
+    async def is_disconnected(self):
+        return True
+
 
 class FakeClient:
     instance = None
@@ -153,7 +161,7 @@ class ProxyDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 client = FakeClient.instance
                 if client is not None and client.started.is_set():
                     break
-                await asyncio.sleep(0)
+                await asyncio.sleep(0.01)
             else:
                 self.fail("upstream request did not start")
 
@@ -163,6 +171,18 @@ class ProxyDisconnectTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(scheduler.finished, [1])
             self.assertTrue(client.closed)
+
+    async def test_disconnect_while_queued_removes_ticket(self):
+        scheduler = Scheduler()
+        scheduler.busy_slots = scheduler.slot_total
+        scheduler.running[1] = 1
+        with patch.object(app_module, "sched", scheduler):
+            result = await app_module._submit_with_disconnect(
+                cast(Any, DisconnectedRequest()), 2)
+
+        self.assertIsNone(result)
+        self.assertEqual(len(scheduler.queues[2]), 0)
+        self.assertEqual(scheduler.busy_slots, scheduler.slot_total)
 
     async def test_normal_completion_releases_slot_once(self):
         scheduler = FakeScheduler()
