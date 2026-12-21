@@ -58,13 +58,30 @@ class Scheduler:
         self.log_version += 1
 
     async def submit(self, lane: int) -> float:
-        """Queue a ticket for this lane; returns queue-wait seconds."""
+        """Queue a ticket for this lane; returns queue-wait seconds.
+
+        A cancelled waiter must not leave a ticket behind.  If the scheduler
+        won the admission race, release the reservation it just made.
+        """
         ev = asyncio.Event()
         arrived = time.monotonic()
-        async with self.cond:
-            self.queues[lane].append({"arrived": arrived, "event": ev})
-            self.wakeup.set()
-        await ev.wait()
+        ticket = {"arrived": arrived, "event": ev, "admitted": False}
+        try:
+            async with self.cond:
+                self.queues[lane].append(ticket)
+                self.wakeup.set()
+            await ev.wait()
+        except asyncio.CancelledError:
+            admitted = False
+            async with self.cond:
+                if ticket in self.queues[lane]:
+                    self.queues[lane].remove(ticket)
+                    self.wakeup.set()
+                else:
+                    admitted = ticket["admitted"]
+            if admitted:
+                await self.finish(lane)
+            raise
         return round(time.monotonic() - arrived, 2)
 
     async def finish(self, lane: int) -> None:
@@ -119,6 +136,7 @@ class Scheduler:
                                 wake_at = deadline if wake_at is None else min(wake_at, deadline)
                                 continue
                         ticket = q.popleft()
+                        ticket["admitted"] = True
                         self.admitted[lane] += 1
                         self.running[lane] += 1
                         self.busy_slots += 1

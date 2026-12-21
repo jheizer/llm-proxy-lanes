@@ -1,0 +1,141 @@
+import asyncio
+import json
+import unittest
+from typing import Any, cast
+from unittest.mock import patch
+
+from llm_proxy_lanes.core import Scheduler
+import llm_proxy_lanes.app as app_module
+
+
+class SchedulerDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_queued_ticket_is_removed(self):
+        scheduler = Scheduler()
+        # Keep the only slot occupied so the ticket remains queued.
+        scheduler.busy_slots = scheduler.slot_total
+        scheduler.running[1] = 1
+
+        task = asyncio.create_task(scheduler.submit(2))
+        await asyncio.sleep(0)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        self.assertEqual(len(scheduler.queues[2]), 0)
+        self.assertEqual(scheduler.busy_slots, scheduler.slot_total)
+        self.assertEqual(scheduler.running[2], 0)
+
+    async def test_cancel_after_admission_releases_reservation(self):
+        scheduler = Scheduler()
+        runner = asyncio.create_task(scheduler.run())
+        real_event = asyncio.Event
+
+        class ControlledEvent:
+            def __init__(self):
+                self._event = real_event()
+
+            def set(self):
+                self._event.set()
+
+            async def wait(self):
+                await self._event.wait()
+                # Keep the waiter pending after admission so cancellation
+                # exercises the scheduler-won race.
+                await real_event().wait()
+
+        task = None
+        try:
+            with patch("llm_proxy_lanes.core.asyncio.Event", ControlledEvent):
+                task = asyncio.create_task(scheduler.submit(1))
+                for _ in range(100):
+                    if scheduler.admitted[1]:
+                        break
+                    await asyncio.sleep(0)
+                else:
+                    self.fail("ticket was not admitted")
+                self.assertEqual(scheduler.busy_slots, 1)
+
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                self.assertEqual(scheduler.busy_slots, 0)
+                self.assertEqual(scheduler.running[1], 0)
+        finally:
+            if task is not None and not task.done():
+                task.cancel()
+            if scheduler.busy_slots:
+                await scheduler.finish(1)
+            runner.cancel()
+            await asyncio.gather(
+                *(t for t in (task, runner) if t is not None),
+                return_exceptions=True)
+
+
+class FakeScheduler:
+    def __init__(self):
+        self.finished = []
+
+    async def submit(self, lane):
+        return 0.0
+
+    async def finish(self, lane):
+        self.finished.append(lane)
+
+
+class FakeRequest:
+    method = "POST"
+    headers = {"content-type": "application/json"}
+
+    async def body(self):
+        return json.dumps({
+            "model": "test",
+            "messages": [],
+            "stream": False,
+        }).encode()
+
+
+class FakeClient:
+    instance = None
+
+    def __init__(self, *args, **kwargs):
+        self.closed = False
+        self.started = asyncio.Event()
+        FakeClient.instance = self
+
+    def build_request(self, *args, **kwargs):
+        return object()
+
+    async def send(self, *args, **kwargs):
+        self.started.set()
+        await asyncio.Event().wait()
+
+    async def aclose(self):
+        self.closed = True
+
+
+class ProxyDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_during_upstream_send_releases_slot(self):
+        scheduler = FakeScheduler()
+        FakeClient.instance = None
+        with patch.object(app_module, "sched", scheduler), patch.object(
+                app_module.httpx, "AsyncClient", FakeClient):
+            task = asyncio.create_task(
+                app_module.proxy(cast(Any, FakeRequest()), "1/v1/chat/completions"))
+            for _ in range(100):
+                client = FakeClient.instance
+                if client is not None and client.started.is_set():
+                    break
+                await asyncio.sleep(0)
+            else:
+                self.fail("upstream request did not start")
+
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+            self.assertEqual(scheduler.finished, [1])
+            self.assertTrue(client.closed)
+
+
+if __name__ == "__main__":
+    unittest.main()
