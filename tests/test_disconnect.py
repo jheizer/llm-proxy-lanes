@@ -74,12 +74,16 @@ class SchedulerDisconnectTests(unittest.IsolatedAsyncioTestCase):
 class FakeScheduler:
     def __init__(self):
         self.finished = []
+        self.records = []
 
     async def submit(self, lane):
         return 0.0
 
     async def finish(self, lane):
         self.finished.append(lane)
+
+    def record(self, entry):
+        self.records.append(entry)
 
 
 class FakeRequest:
@@ -113,6 +117,30 @@ class FakeClient:
         self.closed = True
 
 
+class FakeResponse:
+    status_code = 200
+    headers = {"content-type": "application/json"}
+
+    def __init__(self):
+        self.closed = False
+
+    async def aiter_raw(self):
+        yield b'{"ok":true}'
+
+    async def aclose(self):
+        self.closed = True
+
+
+class FakeResponseClient(FakeClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.response = FakeResponse()
+
+    async def send(self, *args, **kwargs):
+        self.started.set()
+        return self.response
+
+
 class ProxyDisconnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_during_upstream_send_releases_slot(self):
         scheduler = FakeScheduler()
@@ -135,6 +163,23 @@ class ProxyDisconnectTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(scheduler.finished, [1])
             self.assertTrue(client.closed)
+
+    async def test_normal_completion_releases_slot_once(self):
+        scheduler = FakeScheduler()
+        FakeClient.instance = None
+        with patch.object(app_module, "sched", scheduler), patch.object(
+                app_module.httpx, "AsyncClient", FakeResponseClient):
+            response = await app_module.proxy(
+                cast(Any, FakeRequest()), "1/v1/chat/completions")
+            client = FakeClient.instance
+            assert client is not None
+            chunks = [chunk async for chunk in response.body_iterator]
+
+            self.assertEqual(chunks, [b'{"ok":true}'])
+            self.assertEqual(scheduler.finished, [1])
+            self.assertEqual(len(scheduler.records), 1)
+            self.assertTrue(client.closed)
+            self.assertTrue(client.response.closed)
 
 
 if __name__ == "__main__":
