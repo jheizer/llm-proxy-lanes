@@ -62,6 +62,29 @@ def _resp_headers(resp: httpx.Response) -> dict:
     return headers
 
 
+async def _submit_with_disconnect(request: Request, lane: int) -> float | None:
+    """Wait for admission, removing the ticket if the client disconnects."""
+    task = asyncio.create_task(sched.submit(lane))
+    try:
+        while True:
+            if task.done():
+                return await task
+            if await request.is_disconnected():
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                # If admission won just before the disconnect, release that
+                # reservation; a cancelled submit already cleaned itself up.
+                if not task.cancelled() and task.exception() is None:
+                    await sched.finish(lane)
+                return None
+            await asyncio.sleep(0.05)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 @app.get("/lanes")
 async def lanes_state():
     return JSONResponse(sched.state())
@@ -184,17 +207,36 @@ async def proxy(request: Request, path: str):
                     body = json.dumps(data).encode()
             except Exception:
                 pass
-        wait = await sched.submit(lane)
+        wait = await _submit_with_disconnect(request, lane)
+        if wait is None:
+            return Response(status_code=499)
         t_start = time.monotonic()
         stats = {"first": None, "bytes": 0, "tail": b"", "ok": False}
         client = httpx.AsyncClient(timeout=httpx.Timeout(1800.0, connect=10.0))
+        resp = None
+
+        async def close_upstream():
+            """Close upstream resources and release the reserved slot once."""
+            try:
+                if resp is not None:
+                    await resp.aclose()
+            finally:
+                try:
+                    await client.aclose()
+                finally:
+                    await sched.finish(lane)
+
         try:
             req = client.build_request(request.method, f"{UPSTREAM}{real_path}",
                                        content=body, headers=_fwd_headers(request))
             resp = await client.send(req, stream=True)
+        except asyncio.CancelledError:
+            # The slot was reserved by submit(); cancellation must release it
+            # even when the upstream request never produced a response.
+            await close_upstream()
+            raise
         except Exception as exc:  # upstream dead/reset before response
-            await sched.finish(lane)
-            await client.aclose()
+            await close_upstream()
             sched.record({"ts": round(time.time(), 3), "lane": lane, "wait": wait,
                           "ttft": 0.0, "secs": round(time.monotonic() - t_start, 2),
                           "bytes": 0, "code": 502, "ok": False})
@@ -211,9 +253,7 @@ async def proxy(request: Request, path: str):
                     yield chunk
                 stats["ok"] = True
             finally:
-                await resp.aclose()
-                await client.aclose()
-                await sched.finish(lane)
+                await close_upstream()
                 entry = {"ts": round(time.time(), 3), "lane": lane, "wait": wait,
                          "ttft": round(stats["first"] or 0.0, 2),
                          "secs": round(time.monotonic() - t_start, 2),
