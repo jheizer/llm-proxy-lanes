@@ -2,7 +2,9 @@
 <title>llm-proxy-lanes</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{background:#0b0e14;color:#d8dee9;font-family:ui-monospace,Menlo,Consolas,monospace;margin:16px;position:relative}
-h1{font-size:14px;letter-spacing:1.5px;color:#8ab4f8;margin:0 0 12px;padding-right:32px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+h1{font-size:14px;letter-spacing:1.5px;color:#8ab4f8;margin:0;min-width:0}
+.header-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
 .top{display:flex;gap:16px;align-items:center;font-size:12px;color:#aab4c2;margin-bottom:14px;flex-wrap:wrap}
 .dot{width:10px;height:10px;border-radius:50%;background:#3a4350;display:inline-block}
 .dot.on{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
@@ -23,12 +25,19 @@ td.ln{color:#3ddc84}
 .n.q{color:#f5c542}
 .sub{font-size:11px;color:#8b96a5;margin-top:4px;white-space:nowrap}
 .tag{color:#8ab4f8}
-.github{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;color:#aab4c2;text-decoration:none;border-radius:4px}
+.github{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;color:#aab4c2;text-decoration:none;border-radius:4px}
 .github:hover,.github:focus{color:#8ab4f8}
 .github svg{width:20px;height:20px;fill:currentColor}
+.revision{font-size:10px;color:#8b96a5;text-decoration:none;white-space:nowrap}
+.revision:hover,.revision:focus{color:#8ab4f8}
 </style></head><body>
-<a class="github" href="https://github.com/jheizer/llm-proxy-lanes" target="_blank" rel="noopener noreferrer" aria-label="View llm-proxy-lanes on GitHub" title="GitHub repository"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
+<div class="header">
 <h1>LLM PROXY LANES<span id=mdl class=tag></span></h1>
+<div class="header-actions">
+<a class="revision" href="__COMMIT_URL__" target="_blank" rel="noopener noreferrer" aria-label="View revision __VERSION__ on GitHub" title="View revision __VERSION__ on GitHub">__VERSION__</a>
+<a class="github" href="https://github.com/jheizer/llm-proxy-lanes" target="_blank" rel="noopener noreferrer" aria-label="View llm-proxy-lanes on GitHub" title="GitHub repository"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
+</div>
+</div>
 <div class="top"><span><span id=dot class=dot></span> <span id=eng>…</span></span>
 <span id=sched></span><span id=conn></span></div>
 <div class=grid id=grid></div>
