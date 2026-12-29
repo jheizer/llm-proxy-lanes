@@ -127,20 +127,20 @@ function glowTexture() {
 const GLOW = glowTexture();
 
 function labelSprite(text) {
-  const fs = 48, pad = 18;
+  const fs = 32, pad = 14;
   const c = document.createElement('canvas');
   let g = c.getContext('2d');
-  g.font = `700 ${fs}px ui-monospace, Menlo, monospace`;
+  g.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
   const w = Math.ceil(g.measureText(text).width) + pad * 2, h = fs + pad * 2;
   c.width = w; c.height = h;
   g = c.getContext('2d');
-  g.font = `700 ${fs}px ui-monospace, Menlo, monospace`;
-  g.fillStyle = 'rgba(180,195,215,1)';
+  g.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
+  g.fillStyle = 'rgba(138,180,248,1)';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, w / 2, h / 2);
   const t = new THREE.CanvasTexture(c);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
-  const scale = 0.013;
+  const scale = 0.010;
   s.scale.set(w * scale, h * scale, 1);
   return s;
 }
