@@ -37,7 +37,6 @@ html,body{margin:0;height:100%;background:#0b0e14;overflow:hidden;font-family:ui
 <div id="hud">
   <div class="hud-left">
     <div class="title">LLM PROXY LANES<span id="model"></span></div>
-    <div class="sub"><span id="conn">connecting…</span></div>
   </div>
   <div class="hud-right">
     <div class="stat"><span class="k">ENGINE</span><span id="eng">…</span></div>
@@ -421,10 +420,9 @@ function connectWS() {
   if (demo) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onopen = () => { document.getElementById('conn').textContent = 'live'; };
+  ws.onopen = () => {};
   ws.onmessage = e => { if (!demo) applyState(JSON.parse(e.data)); };
   ws.onclose = () => {
-    document.getElementById('conn').textContent = 'offline — retrying';
     if (!demo) setTimeout(connectWS, 1500);
   };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
@@ -458,7 +456,6 @@ async function fetchLaneNames() {
 fetchLaneNames().then(() => {
   buildLanes(10, realLaneNames);
   if (demo) {
-    document.getElementById('conn').textContent = 'demo';
     const s = demoSim.frame(0); s.lane_names = realLaneNames;
     applyState(s);
   } else {
