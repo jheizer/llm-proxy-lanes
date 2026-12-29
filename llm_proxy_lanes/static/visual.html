@@ -380,56 +380,17 @@ function updateNodes(time, dt) {
   }
 }
 
-// ---------- demo simulator (no engine traffic needed) ----------
-class DemoSim {
-  constructor(count) {
-    this.count = count; this.active = 1; this.until = 0; this.started = false;
-    this.queued = new Set(); this.completed = {};
-  }
-  frame(now) {
-    if (!this.started) { this.started = true; this.until = now + 1.6; }
-    else if (now >= this.until) {
-      this.completed[this.active] = (this.completed[this.active] || 0) + 1;
-      this.queued.clear();
-      if (Math.random() < 0.6) {
-        const q = 1 + Math.floor(Math.random() * this.count);
-        if (q !== this.active) this.queued.add(q);
-      }
-      this.active = (this.active % this.count) + 1;
-      this.until = now + 1.2 + Math.random() * 1.4;
-    }
-    const running = {}, queued = {};
-    for (let i = 1; i <= this.count; i++) {
-      running[i] = (i === this.active) ? 1 : 0;
-      queued[i] = this.queued.has(i) ? 1 : 0;
-    }
-    return {
-      lane_count: this.count, lane_names: {}, slot_total: 1, busy_slots: 1, idle_s: 0,
-      running, queued, admitted: {}, completed: this.completed, log_version: 0,
-      upstream: { model: 'demo-engine', models: ['demo-engine'], reachable: true },
-    };
-  }
-}
-
-// ---------- WebSocket (live mode) ----------
+// ---------- WebSocket ----------
 let ws = null;
-const params = new URLSearchParams(location.search);
-let demo = params.get('demo') === '1';
 
 function connectWS() {
-  if (demo) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen = () => {};
-  ws.onmessage = e => { if (!demo) applyState(JSON.parse(e.data)); };
-  ws.onclose = () => {
-    if (!demo) setTimeout(connectWS, 1500);
-  };
+  ws.onmessage = e => { applyState(JSON.parse(e.data)); };
+  ws.onclose = () => { setTimeout(connectWS, 1500); };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
-
-// demo mode is controlled via ?demo=1 URL param (no button)
-const demoSim = new DemoSim(10);
 
 // ---------- post-processing ----------
 const composer = new EffectComposer(renderer);
@@ -455,31 +416,17 @@ async function fetchLaneNames() {
 }
 fetchLaneNames().then(() => {
   buildLanes(10, realLaneNames);
-  if (demo) {
-    const s = demoSim.frame(0); s.lane_names = realLaneNames;
-    applyState(s);
-  } else {
-    connectWS();
-  }
+  connectWS();
   document.getElementById('loading').style.display = 'none';
   window.__visualReady = true;
 });
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
-let simTime = 0, demoAcc = 0;
+let simTime = 0;
 function frame(dt) {
   simTime += dt;
   cluster.rotation.y += dt * 0.12;   // slow ambient spin
-  if (demo) {
-    demoAcc += dt;
-    if (demoAcc >= 0.2) {
-      demoAcc = 0;
-      const s = demoSim.frame(simTime);
-      s.lane_names = realLaneNames;   // inject real aliases even in demo mode
-      applyState(s);
-    }
-  }
   controls.update();
   updateNodes(simTime, dt);
   updateSurges(dt);
@@ -495,8 +442,7 @@ animate();
 // ---------- debug / capture hooks ----------
 window.__viz = {
   step: (dt = 0.05) => frame(dt),
-  applyState, setDemo, spawnSurge,
-  get demo() { return demo; },
+  applyState, spawnSurge,
   lanes: () => nodes.map(n => ({ i: n.i, state: n.state })),
   surgeCount: () => surges.length,
   surge: (a, b) => {
