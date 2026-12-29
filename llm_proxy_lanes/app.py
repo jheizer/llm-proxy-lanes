@@ -193,6 +193,9 @@ async def proxy(request: Request, path: str):
     if full == "/dashboard":
         return FileResponse(STATIC / "dashboard.html",
                             headers={"Cache-Control": "no-store"})
+    if full == "/visual":
+        return FileResponse(STATIC / "visual.html",
+                            headers={"Cache-Control": "no-store"})
 
     lane, real_path = parse_lane(full)
 
