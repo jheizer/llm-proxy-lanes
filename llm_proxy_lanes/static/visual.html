@@ -1,0 +1,506 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>llm-proxy-lanes — cluster</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0e14;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace}
+#scene{position:fixed;inset:0;display:block}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:14px 16px;pointer-events:none;z-index:5}
+.hud-left .title{font-size:13px;letter-spacing:1.5px;color:#8ab4f8}
+.hud-left .title #model{color:#aab4c2}
+.hud-left .sub{font-size:10px;color:#66707f;margin-top:4px}
+.hud-right{display:flex;gap:10px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+.stat{font-size:11px;color:#8b96a5;background:rgba(19,24,34,.72);border:1px solid #1f2733;border-radius:6px;padding:5px 9px;white-space:nowrap}
+.stat .k{color:#66707f;font-size:9px;letter-spacing:.8px;margin-right:5px}
+#eng{color:#8b96a5}
+button,.btn{font:inherit;font-size:11px;color:#8ab4f8;background:rgba(19,24,34,.72);border:1px solid #2a3444;border-radius:6px;padding:5px 10px;cursor:pointer;text-decoration:none}
+button.on{color:#3ddc84;border-color:#3ddc84}
+.btn:hover,button:hover{border-color:#8ab4f8}
+#legend{position:fixed;bottom:14px;left:16px;display:flex;gap:14px;font-size:10px;color:#8b96a5;z-index:5}
+#legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#hint{position:fixed;bottom:14px;right:16px;font-size:10px;color:#4a5464;z-index:5}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#66707f;font-size:12px;letter-spacing:1px;z-index:10;background:#0b0e14;text-align:center;line-height:1.7}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head><body>
+<canvas id="scene"></canvas>
+<div id="hud">
+  <div class="hud-left">
+    <div class="title">CLUSTER VISUAL<span id="model"></span></div>
+    <div class="sub"><span id="conn">connecting…</span></div>
+  </div>
+  <div class="hud-right">
+    <div class="stat"><span class="k">ENGINE</span><span id="eng">…</span></div>
+    <div class="stat"><span class="k">SLOTS</span><span id="slots">–</span></div>
+    <a class="btn" href="/dashboard">DASHBOARD</a>
+    <a class="btn active" href="/visual">VISUAL</a>
+  </div>
+</div>
+<div id="legend">
+  <span><i style="background:#3ddc84"></i>running</span>
+  <span><i style="background:#f5c542"></i>queued</span>
+  <span><i style="background:#39424f"></i>idle</span>
+</div>
+<div id="hint">drag to orbit · scroll to zoom</div>
+<div id="loading">booting 3D cluster…</div>
+<script>
+// Non-module watchdog: if the module never boots (e.g. CDN blocked), say so.
+setTimeout(function(){
+  if(!window.__visualReady){
+    var l=document.getElementById('loading');
+    if(l) l.innerHTML='could not load the 3D libraries.<br>check network access to cdn.jsdelivr.net';
+  }
+}, 10000);
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+window.addEventListener('error', e => { document.title = 'ERR: ' + e.message; });
+
+// ---------- palette (matches dashboard theme) ----------
+const COL = {
+  bg: 0x0b0e14,
+  idle: 0x39424f,
+  running: 0x3ddc84,
+  queued: 0xf5c542,
+  edge: 0x27364d,
+  surge: 0x53ffc9,
+  packet: 0xd9fff2,
+};
+
+// ---------- renderer / scene / camera ----------
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COL.bg);
+scene.fog = new THREE.FogExp2(COL.bg, 0.012);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
+camera.position.set(0, 3, 12);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 4;
+controls.maxDistance = 60;
+
+// ---------- lights (no central core; just shading) ----------
+scene.add(new THREE.AmbientLight(0x334466, 0.9));
+const key = new THREE.DirectionalLight(0x8899ff, 0.5);
+key.position.set(5, 8, 6);
+scene.add(key);
+
+// the rotating node mesh lives in this group
+const cluster = new THREE.Group();
+scene.add(cluster);
+
+// ---------- helpers ----------
+function glowTexture() {
+  const s = 128, c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.5)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, s, s);
+  return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTexture();
+
+function labelSprite(text) {
+  const fs = 48, pad = 18;
+  const c = document.createElement('canvas');
+  let g = c.getContext('2d');
+  g.font = `700 ${fs}px ui-monospace, Menlo, monospace`;
+  const w = Math.ceil(g.measureText(text).width) + pad * 2, h = fs + pad * 2;
+  c.width = w; c.height = h;
+  g = c.getContext('2d');
+  g.font = `700 ${fs}px ui-monospace, Menlo, monospace`;
+  g.fillStyle = 'rgba(180,195,215,1)';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2);
+  const t = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  const scale = 0.013;
+  s.scale.set(w * scale, h * scale, 1);
+  return s;
+}
+
+const easeInOut = t => t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const nowS = () => performance.now() / 1000;
+
+// ---------- starfield ----------
+{
+  const n = 900, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const r = 45 + Math.random() * 70;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    pos[i*3]   = r * Math.sin(ph) * Math.cos(th);
+    pos[i*3+1] = r * Math.cos(ph);
+    pos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({
+    color: 0x3a4a66, size: 0.12, transparent: true, opacity: 0.7, sizeAttenuation: true,
+  })));
+}
+
+// ---------- surge (energy hand-off: dying node -> active node) ----------
+const surges = [];
+const packetGeo = new THREE.SphereGeometry(0.15, 12, 12);
+function spawnSurge(from, to, onArrive) {
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position',
+    new THREE.Float32BufferAttribute([from.x, from.y, from.z, from.x, from.y, from.z], 3));
+  const lineMat = new THREE.LineBasicMaterial({ color: COL.surge, transparent: true, opacity: 0.95 });
+  const line = new THREE.Line(lineGeo, lineMat);
+  cluster.add(line);
+  const mesh = new THREE.Mesh(packetGeo, new THREE.MeshBasicMaterial({ color: COL.packet }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: GLOW, color: COL.surge, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  halo.scale.setScalar(1.7);
+  mesh.add(halo);
+  mesh.position.copy(from);
+  cluster.add(mesh);
+  surges.push({ line, lineGeo, lineMat, mesh, halo,
+                from: from.clone(), to: to.clone(), t: 0, dur: 0.6, fade: 0, done: false, onArrive });
+}
+function updateSurges(dt) {
+  for (let i = surges.length - 1; i >= 0; i--) {
+    const s = surges[i];
+    if (!s.done) {
+      s.t += dt / s.dur;
+      if (s.t >= 1) { s.t = 1; s.done = true; s.fade = 0; if (s.onArrive) s.onArrive(); }
+      const e = easeInOut(Math.min(s.t, 1));
+      s.mesh.position.lerpVectors(s.from, s.to, e);
+      const pos = s.lineGeo.attributes.position;   // bright line "draws" toward the packet
+      pos.setXYZ(1, s.mesh.position.x, s.mesh.position.y, s.mesh.position.z);
+      pos.needsUpdate = true;
+    } else {
+      s.fade += dt;
+      const k = Math.max(0, 1 - s.fade / 0.35);
+      s.lineMat.opacity = 0.95 * k;
+      s.mesh.scale.setScalar(Math.max(0.001, k));
+      s.halo.material.opacity = 0.9 * k;
+      if (s.fade >= 0.35) {
+        cluster.remove(s.line); s.lineGeo.dispose(); s.lineMat.dispose();
+        cluster.remove(s.mesh); s.mesh.material.dispose();
+        surges.splice(i, 1);
+      }
+    }
+  }
+}
+
+// ---------- lanes: nodes on a sphere, complete graph between all pairs ----------
+let laneCount = 0, laneNames = {};
+const nodes = [];
+let edgeMesh = null;
+
+function spherePoints(n, radius) {
+  const pts = [], golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = n === 1 ? 0 : 1 - (i / (n - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = golden * i;
+    pts.push(new THREE.Vector3(Math.cos(th) * r * radius, y * radius, Math.sin(th) * r * radius));
+  }
+  return pts;
+}
+
+function clearLanes() {
+  for (const nd of nodes) {
+    cluster.remove(nd.mesh); cluster.remove(nd.halo); cluster.remove(nd.label);
+    nd.mesh.geometry.dispose(); nd.mat.dispose();
+  }
+  nodes.length = 0;
+  if (edgeMesh) { cluster.remove(edgeMesh); edgeMesh.geometry.dispose(); edgeMesh.material.dispose(); edgeMesh = null; }
+}
+
+function buildLanes(count, names) {
+  clearLanes();
+  laneCount = count; laneNames = names || {};
+  const R = Math.max(4.2, 1.7 * Math.sqrt(count));
+  const positions = spherePoints(count, R);
+
+  // nodes
+  for (let i = 0; i < count; i++) {
+    const pos = positions[i];
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x11161f, emissive: COL.idle, emissiveIntensity: 0.25, metalness: 0.3, roughness: 0.45,
+    });
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.52, 1), mat);
+    mesh.position.copy(pos);
+    cluster.add(mesh);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: GLOW, color: COL.idle, transparent: true, opacity: 0.18,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    halo.position.copy(pos); halo.scale.setScalar(2.0);
+    cluster.add(halo);
+    const label = labelSprite(laneNames[String(i + 1)] || ('L' + (i + 1)));
+    const dir = pos.lengthSq() > 1e-6 ? pos.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    label.position.copy(pos).addScaledVector(dir, 1.1);
+    cluster.add(label);
+    nodes.push({
+      i: i + 1, mesh, halo, label, mat, pos,
+      state: 'idle', pulse: false, phase: Math.random() * Math.PI * 2, emiss: 0.25, dyingAt: 0,
+    });
+  }
+
+  // complete graph: a faint line between every pair of nodes
+  const ep = [];
+  for (let i = 0; i < count; i++)
+    for (let j = i + 1; j < count; j++) {
+      const a = positions[i], b = positions[j];
+      ep.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+  const eg = new THREE.BufferGeometry();
+  eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
+  edgeMesh = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+    color: 0x4a6080, transparent: true, opacity: 0.32,
+  }));
+  cluster.add(edgeMesh);
+
+  // frame the cluster — pull back to see the full sphere
+  const dist = R * 3.9;
+  camera.position.set(0, R * 0.35, dist);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+// ---------- state application (live WS + demo share this) ----------
+const prevRunning = {};
+let lastFinished = null, lastFinishedAt = -1e9;
+const SURGE_WINDOW = 5;
+
+function applyState(s) {
+  const count = s.lane_count || 10;
+  const names = s.lane_names || {};
+  if (count !== laneCount) buildLanes(count, names);
+  laneNames = names;
+
+  const up = s.upstream || {};
+  document.getElementById('model').textContent = up.model ? (' — ' + up.model) : '';
+  const busy = (s.busy_slots || 0) > 0;
+  const eng = document.getElementById('eng');
+  eng.textContent = busy ? 'GENERATING' : 'IDLE';
+  eng.style.color = busy ? '#3ddc84' : '#8b96a5';
+  document.getElementById('slots').textContent = `${s.busy_slots || 0}/${s.slot_total || 1}`;
+
+  const info = nodes.map(nd => ({
+    nd,
+    isRun: (s.running[String(nd.i)] || 0) > 0,
+    isQ: (s.queued[String(nd.i)] || 0) > 0,
+    was: !!prevRunning[nd.i],
+  }));
+
+  // pass 1 — record finishes (the "dying" node becomes the energy source)
+  for (const it of info) {
+    if (!it.isRun && it.was) {
+      it.nd.pulse = false; it.nd.state = 'dying'; it.nd.dyingAt = nowS();
+      lastFinished = it.nd; lastFinishedAt = nowS();
+    }
+  }
+
+  // pass 2 — admits + steady states
+  for (const it of info) {
+    const { nd, isRun, isQ, was } = it;
+    if (isRun && !was) {
+      nd.state = 'incoming'; nd.pulse = false;
+      if (lastFinished && lastFinished !== nd && (nowS() - lastFinishedAt) < SURGE_WINDOW) {
+        // hand-off: surge travels from the dying node straight to the active one
+        spawnSurge(lastFinished.pos, nd.pos, () => { nd.state = 'running'; nd.pulse = true; });
+        lastFinished = null;
+      } else {
+        nd.state = 'running'; nd.pulse = true;   // cold start: ignite in place
+      }
+    } else if (isRun) {
+      if (nd.state !== 'incoming') { nd.state = 'running'; nd.pulse = true; }
+    } else {
+      if (nd.state === 'dying') {
+        if (nowS() - nd.dyingAt > 1.2) nd.state = isQ ? 'queued' : 'idle';
+      } else if (nd.state !== 'incoming') {
+        nd.state = isQ ? 'queued' : 'idle';
+      }
+    }
+    prevRunning[nd.i] = isRun;
+  }
+}
+
+// ---------- per-frame visuals ----------
+const stateColor = nd =>
+  nd.state === 'queued' ? COL.queued :
+  nd.state === 'idle' ? COL.idle : COL.running;
+
+function updateNodes(time, dt) {
+  for (const nd of nodes) {
+    const col = stateColor(nd);
+    nd.mat.emissive.setHex(col);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.2 + nd.phase);
+    let target;
+    if (nd.state === 'running' && nd.pulse) target = 1.4 + pulse * 1.2;
+    else if (nd.state === 'incoming') target = 0.7;
+    else if (nd.state === 'dying') {
+      const k = Math.min(1, (nowS() - nd.dyingAt) / 1.2);
+      target = 1.2 * (1 - k) + 0.22 * k;
+    }    else if (nd.state === 'queued') target = 0.85;
+    else target = 0.35;
+    nd.emiss += (target - nd.emiss) * Math.min(1, dt * 8);
+    nd.mat.emissiveIntensity = nd.emiss;
+    const ts = (nd.state === 'running' && nd.pulse) ? 1 + pulse * 0.18 : 1;
+    nd.mesh.scale.setScalar(nd.mesh.scale.x + (ts - nd.mesh.scale.x) * Math.min(1, dt * 10));
+    nd.halo.material.color.setHex(col);
+    nd.halo.material.opacity = 0.10 + Math.min(0.65, nd.emiss * 0.35);
+    nd.halo.scale.setScalar(1.8 + nd.emiss * 0.6 + ((nd.state === 'running' && nd.pulse) ? pulse * 0.7 : 0));
+    nd.mesh.rotation.y += dt * 0.6;
+    nd.mesh.rotation.x += dt * 0.2;
+  }
+}
+
+// ---------- demo simulator (no engine traffic needed) ----------
+class DemoSim {
+  constructor(count) {
+    this.count = count; this.active = 1; this.until = 0; this.started = false;
+    this.queued = new Set(); this.completed = {};
+  }
+  frame(now) {
+    if (!this.started) { this.started = true; this.until = now + 1.6; }
+    else if (now >= this.until) {
+      this.completed[this.active] = (this.completed[this.active] || 0) + 1;
+      this.queued.clear();
+      if (Math.random() < 0.6) {
+        const q = 1 + Math.floor(Math.random() * this.count);
+        if (q !== this.active) this.queued.add(q);
+      }
+      this.active = (this.active % this.count) + 1;
+      this.until = now + 1.2 + Math.random() * 1.4;
+    }
+    const running = {}, queued = {};
+    for (let i = 1; i <= this.count; i++) {
+      running[i] = (i === this.active) ? 1 : 0;
+      queued[i] = this.queued.has(i) ? 1 : 0;
+    }
+    return {
+      lane_count: this.count, lane_names: {}, slot_total: 1, busy_slots: 1, idle_s: 0,
+      running, queued, admitted: {}, completed: this.completed, log_version: 0,
+      upstream: { model: 'demo-engine', models: ['demo-engine'], reachable: true },
+    };
+  }
+}
+
+// ---------- WebSocket (live mode) ----------
+let ws = null;
+const params = new URLSearchParams(location.search);
+let demo = params.get('demo') === '1';
+
+function connectWS() {
+  if (demo) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { document.getElementById('conn').textContent = 'live'; };
+  ws.onmessage = e => { if (!demo) applyState(JSON.parse(e.data)); };
+  ws.onclose = () => {
+    document.getElementById('conn').textContent = 'offline — retrying';
+    if (!demo) setTimeout(connectWS, 1500);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+
+// demo mode is controlled via ?demo=1 URL param (no button)
+const demoSim = new DemoSim(10);
+
+// ---------- post-processing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.55, 0.6);
+composer.addPass(bloom);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- boot ----------
+let realLaneNames = {};
+async function fetchLaneNames() {
+  try {
+    const r = await fetch('/lanes');
+    const d = await r.json();
+    realLaneNames = d.lane_names || {};
+  } catch (e) {}
+}
+fetchLaneNames().then(() => {
+  buildLanes(10, realLaneNames);
+  if (demo) {
+    document.getElementById('conn').textContent = 'demo';
+    const s = demoSim.frame(0); s.lane_names = realLaneNames;
+    applyState(s);
+  } else {
+    connectWS();
+  }
+  document.getElementById('loading').style.display = 'none';
+  window.__visualReady = true;
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let simTime = 0, demoAcc = 0;
+function frame(dt) {
+  simTime += dt;
+  cluster.rotation.y += dt * 0.12;   // slow ambient spin
+  if (demo) {
+    demoAcc += dt;
+    if (demoAcc >= 0.2) {
+      demoAcc = 0;
+      const s = demoSim.frame(simTime);
+      s.lane_names = realLaneNames;   // inject real aliases even in demo mode
+      applyState(s);
+    }
+  }
+  controls.update();
+  updateNodes(simTime, dt);
+  updateSurges(dt);
+  composer.render();
+  window.__frames = (window.__frames || 0) + 1;
+}
+function animate() {
+  requestAnimationFrame(animate);
+  frame(Math.min(clock.getDelta(), 0.05));
+}
+animate();
+
+// ---------- debug / capture hooks ----------
+window.__viz = {
+  step: (dt = 0.05) => frame(dt),
+  applyState, setDemo, spawnSurge,
+  get demo() { return demo; },
+  lanes: () => nodes.map(n => ({ i: n.i, state: n.state })),
+  surgeCount: () => surges.length,
+  surge: (a, b) => {
+    const na = nodes.find(n => n.i === a), nb = nodes.find(n => n.i === b);
+    if (na && nb) spawnSurge(na.pos, nb.pos, null);
+  },
+};
+</script>
+</body></html>
