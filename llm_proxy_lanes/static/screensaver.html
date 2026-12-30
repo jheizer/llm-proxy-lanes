@@ -1,0 +1,450 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>llm-proxy-lanes — screensaver</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:100%}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head><body>
+<canvas id="scene"></canvas>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- palette ----------
+const COL = {
+  bg: 0x000000,
+  idle: 0x39424f,
+  running: 0x00ff41,  // neon green
+  queued: 0xffff00,   // neon yellow
+  surge: 0x53ffc9,
+  packet: 0xd9fff2,
+};
+
+// ---------- renderer / scene / camera ----------
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COL.bg);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
+
+// ---------- lights ----------
+scene.add(new THREE.AmbientLight(0x334466, 0.9));
+const key = new THREE.DirectionalLight(0x8899ff, 0.5);
+key.position.set(5, 8, 6);
+scene.add(key);
+
+// cluster group
+const cluster = new THREE.Group();
+scene.add(cluster);
+
+// ---------- glow texture ----------
+function glowTexture() {
+  const s = 128, c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.5)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, s, s);
+  return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTexture();
+
+// ---------- label sprite ----------
+function labelSprite(text) {
+  const fs = 32, pad = 14;
+  const c = document.createElement('canvas');
+  let g = c.getContext('2d');
+  g.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
+  const w = Math.ceil(g.measureText(text).width) + pad * 2, h = fs + pad * 2;
+  c.width = w; c.height = h;
+  g = c.getContext('2d');
+  g.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
+  g.fillStyle = 'rgba(138,180,248,1)';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2);
+  const t = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  const scale = 0.010;
+  s.scale.set(w * scale, h * scale, 1);
+  return s;
+}
+
+// ---------- starfield (slowly sinking) ----------
+let starfield = null;
+{
+  const n = 1200, pos = new Float32Array(n * 3);
+  // Distribute stars in a large box around the camera view
+  for (let i = 0; i < n; i++) {
+    pos[i*3]   = (Math.random() - 0.5) * 300;  // x: -150 to 150
+    pos[i*3+1] = (Math.random() - 0.5) * 300;  // y: -150 to 150
+    pos[i*3+2] = -50 - Math.random() * 150;    // z: -50 to -200 (behind the scene)
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  starfield = new THREE.Points(g, new THREE.PointsMaterial({
+    color: 0x8a9aba,  // brighter blue-gray
+    size: 0.35,
+    transparent: true,
+    opacity: 0.8,
+    sizeAttenuation: true,
+  }));
+  scene.add(starfield);
+}
+
+function updateStarfield(dt) {
+  if (!starfield) return;
+  const positions = starfield.geometry.attributes.position;
+  const arr = positions.array;
+  // Slowly sink stars downward
+  for (let i = 0; i < arr.length; i += 3) {
+    arr[i + 1] -= dt * 0.3;  // slow downward drift
+    // Wrap stars that go below -150 back to top
+    if (arr[i + 1] < -150) {
+      arr[i + 1] = 150;
+    }
+  }
+  positions.needsUpdate = true;
+}
+
+// ---------- surge ----------
+const surges = [];
+const packetGeo = new THREE.SphereGeometry(0.15, 12, 12);
+const easeInOut = t => t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const nowS = () => performance.now() / 1000;
+
+function spawnSurge(from, to, onArrive) {
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position',
+    new THREE.Float32BufferAttribute([from.x, from.y, from.z, from.x, from.y, from.z], 3));
+  const lineMat = new THREE.LineBasicMaterial({ color: COL.surge, transparent: true, opacity: 0.95 });
+  const line = new THREE.Line(lineGeo, lineMat);
+  cluster.add(line);
+  const mesh = new THREE.Mesh(packetGeo, new THREE.MeshBasicMaterial({ color: COL.packet }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: GLOW, color: COL.surge, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  halo.scale.setScalar(1.7);
+  mesh.add(halo);
+  mesh.position.copy(from);
+  cluster.add(mesh);
+  surges.push({ line, lineGeo, lineMat, mesh, halo,
+                from: from.clone(), to: to.clone(), t: 0, dur: 0.6, fade: 0, done: false, onArrive });
+}
+
+function updateSurges(dt) {
+  for (let i = surges.length - 1; i >= 0; i--) {
+    const s = surges[i];
+    if (!s.done) {
+      s.t += dt / s.dur;
+      if (s.t >= 1) { s.t = 1; s.done = true; s.fade = 0; if (s.onArrive) s.onArrive(); }
+      const e = easeInOut(Math.min(s.t, 1));
+      s.mesh.position.lerpVectors(s.from, s.to, e);
+      const pos = s.lineGeo.attributes.position;
+      pos.setXYZ(1, s.mesh.position.x, s.mesh.position.y, s.mesh.position.z);
+      pos.needsUpdate = true;
+    } else {
+      s.fade += dt;
+      const k = Math.max(0, 1 - s.fade / 0.35);
+      s.lineMat.opacity = 0.95 * k;
+      s.mesh.scale.setScalar(Math.max(0.001, k));
+      s.halo.material.opacity = 0.9 * k;
+      if (s.fade >= 0.35) {
+        cluster.remove(s.line); s.lineGeo.dispose(); s.lineMat.dispose();
+        cluster.remove(s.mesh); s.mesh.material.dispose();
+        surges.splice(i, 1);
+      }
+    }
+  }
+}
+
+// ---------- lanes ----------
+let laneCount = 0, laneNames = {};
+const nodes = [];
+let edgeMesh = null;
+
+function spherePoints(n, radius) {
+  const pts = [], golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = n === 1 ? 0 : 1 - (i / (n - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = golden * i;
+    pts.push(new THREE.Vector3(Math.cos(th) * r * radius, y * radius, Math.sin(th) * r * radius));
+  }
+  return pts;
+}
+
+function clearLanes() {
+  for (const nd of nodes) {
+    cluster.remove(nd.mesh); cluster.remove(nd.wire); cluster.remove(nd.halo); cluster.remove(nd.label);
+    nd.mesh.geometry.dispose(); nd.mat.dispose();
+    nd.wire.geometry.dispose(); nd.wireMat.dispose();
+  }
+  nodes.length = 0;
+  if (edgeMesh) { cluster.remove(edgeMesh); edgeMesh.geometry.dispose(); edgeMesh.material.dispose(); edgeMesh = null; }
+}
+
+function buildLanes(count, names) {
+  clearLanes();
+  laneCount = count; laneNames = names || {};
+  const R = Math.max(4.2, 1.7 * Math.sqrt(count));
+  const positions = spherePoints(count, R);
+
+  for (let i = 0; i < count; i++) {
+    const pos = positions[i];
+    // Jellyfish-style node: semi-transparent neon pink with emissive glow
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xff1493,  // neon pink
+      emissive: 0xff69b4,  // hot pink glow
+      emissiveIntensity: 0.6,
+      metalness: 0.1,
+      roughness: 0.3,
+      transparent: true,
+      opacity: 0.65,
+    });
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.52, 1), mat);
+    mesh.position.copy(pos);
+    cluster.add(mesh);
+    
+    // White wireframe "bones" inside the jellyfish body
+    const wireGeo = new THREE.IcosahedronGeometry(0.48, 1);
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.4,
+    });
+    const wire = new THREE.Mesh(wireGeo, wireMat);
+    wire.position.copy(pos);
+    cluster.add(wire);
+    
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: GLOW, color: 0xff1493, transparent: true, opacity: 0.35,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    halo.position.copy(pos); halo.scale.setScalar(2.2);
+    cluster.add(halo);
+    const label = labelSprite(laneNames[String(i + 1)] || ('L' + (i + 1)));
+    const dir = pos.lengthSq() > 1e-6 ? pos.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    label.position.copy(pos).addScaledVector(dir, 1.1);
+    cluster.add(label);
+    nodes.push({
+      i: i + 1, mesh, wire, halo, label, mat, wireMat, pos,
+      state: 'idle', pulse: false, phase: Math.random() * Math.PI * 2, emiss: 0.6, dyingAt: 0,
+    });
+  }
+
+  const ep = [];
+  for (let i = 0; i < count; i++)
+    for (let j = i + 1; j < count; j++) {
+      const a = positions[i], b = positions[j];
+      ep.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+  const eg = new THREE.BufferGeometry();
+  eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
+  edgeMesh = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+    color: 0x0080ff,  // neon blue
+    transparent: true,
+    opacity: 0.55,
+  }));
+  cluster.add(edgeMesh);
+
+  // zoomed out camera for screensaver
+  const dist = R * 5.5;
+  camera.position.set(0, 0, dist);
+}
+
+// ---------- state ----------
+const prevRunning = {};
+let lastFinished = null, lastFinishedAt = -1e9;
+const SURGE_WINDOW = 5;
+
+function applyState(s) {
+  const count = s.lane_count || 10;
+  const names = s.lane_names || {};
+  if (count !== laneCount) buildLanes(count, names);
+  laneNames = names;
+
+  const info = nodes.map(nd => ({
+    nd,
+    isRun: (s.running[String(nd.i)] || 0) > 0,
+    isQ: (s.queued[String(nd.i)] || 0) > 0,
+    was: !!prevRunning[nd.i],
+  }));
+
+  for (const it of info) {
+    if (!it.isRun && it.was) {
+      it.nd.pulse = false; it.nd.state = 'dying'; it.nd.dyingAt = nowS();
+      lastFinished = it.nd; lastFinishedAt = nowS();
+    }
+  }
+
+  for (const it of info) {
+    const { nd, isRun, isQ, was } = it;
+    if (isRun && !was) {
+      nd.state = 'incoming'; nd.pulse = false;
+      if (lastFinished && lastFinished !== nd && (nowS() - lastFinishedAt) < SURGE_WINDOW) {
+        spawnSurge(lastFinished.pos, nd.pos, () => { nd.state = 'running'; nd.pulse = true; });
+        lastFinished = null;
+      } else {
+        nd.state = 'running'; nd.pulse = true;
+      }
+    } else if (isRun) {
+      if (nd.state !== 'incoming') { nd.state = 'running'; nd.pulse = true; }
+    } else {
+      if (nd.state === 'dying') {
+        if (nowS() - nd.dyingAt > 1.2) nd.state = isQ ? 'queued' : 'idle';
+      } else if (nd.state !== 'incoming') {
+        nd.state = isQ ? 'queued' : 'idle';
+      }
+    }
+    prevRunning[nd.i] = isRun;
+  }
+}
+
+// ---------- visuals ----------
+const stateColor = nd =>
+  nd.state === 'queued' ? COL.queued :
+  nd.state === 'idle' ? COL.idle : COL.running;
+
+// ---------- jellyfish color transition ----------
+const NEON_PINK = new THREE.Color(0xff1493);
+const NEON_PURPLE = new THREE.Color(0x9932cc);
+const colorTransition = (time, phase) => {
+  // Slowly blend between pink and purple (10 second cycle)
+  const t = (Math.sin(time * 0.1 + phase) + 1) * 0.5;  // 0 to 1, slow sine wave
+  return new THREE.Color().lerpColors(NEON_PINK, NEON_PURPLE, t);
+};
+
+function updateNodes(time, dt) {
+  for (const nd of nodes) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.2 + nd.phase);
+    let target;
+    if (nd.state === 'running' && nd.pulse) target = 1.6 + pulse * 1.4;
+    else if (nd.state === 'incoming') target = 0.9;
+    else if (nd.state === 'dying') {
+      const k = Math.min(1, (nowS() - nd.dyingAt) / 1.2);
+      target = 1.4 * (1 - k) + 0.6 * k;
+    } else if (nd.state === 'queued') target = 1.0;
+    else target = 0.6;
+    nd.emiss += (target - nd.emiss) * Math.min(1, dt * 8);
+    nd.mat.emissiveIntensity = nd.emiss;
+    
+    // State-based colors: running=neon green, queued=neon yellow, others=jellyfish pink/purple
+    let nodeColor;
+    if (nd.state === 'running' || nd.state === 'incoming') {
+      nodeColor = new THREE.Color(COL.running);  // neon green
+    } else if (nd.state === 'queued') {
+      nodeColor = new THREE.Color(COL.queued);   // neon yellow
+    } else {
+      // Idle/dying: jellyfish pink/purple transition
+      nodeColor = colorTransition(time, nd.phase);
+    }
+    nd.mat.color.copy(nodeColor);
+    nd.mat.emissive.copy(nodeColor);
+    nd.halo.material.color.copy(nodeColor);
+    
+    const ts = (nd.state === 'running' && nd.pulse) ? 1 + pulse * 0.22 : 1;
+    nd.mesh.scale.setScalar(nd.mesh.scale.x + (ts - nd.mesh.scale.x) * Math.min(1, dt * 10));
+    nd.wire.scale.copy(nd.mesh.scale);
+    nd.wire.rotation.copy(nd.mesh.rotation);
+    nd.halo.material.opacity = 0.25 + Math.min(0.75, nd.emiss * 0.4);
+    nd.halo.scale.setScalar(2.0 + nd.emiss * 0.8 + ((nd.state === 'running' && nd.pulse) ? pulse * 0.9 : 0));
+    nd.mesh.rotation.y += dt * 0.6;
+    nd.mesh.rotation.x += dt * 0.2;
+    nd.wire.rotation.y += dt * 0.4;
+    nd.wire.rotation.x += dt * 0.15;
+  }
+}
+
+// ---------- DVD bounce animation ----------
+let bounceVX = 0.8, bounceVY = 0.6;
+let bounceX = 0, bounceY = 0;
+// Bounce across the full visible screen area (calculated from camera FOV and distance)
+// Camera: 50° FOV at distance ~29.5 from origin, cluster radius ~5.4
+// Visible half-height at origin: 29.5 * tan(25°) ≈ 13.8
+// Visible half-width: 13.8 * (16/9) ≈ 24.5
+// Cluster can move ±(24.5 - 5.4) = ±19 horizontally, ±(13.8 - 5.4) = ±8.4 vertically
+const bounceBounds = { x: 19.0, y: 8.4 };
+
+function updateBounce(dt) {
+  bounceX += bounceVX * dt;
+  bounceY += bounceVY * dt;
+
+  if (bounceX > bounceBounds.x || bounceX < -bounceBounds.x) {
+    bounceVX = -bounceVX;
+    bounceX = Math.max(-bounceBounds.x, Math.min(bounceBounds.x, bounceX));
+  }
+  if (bounceY > bounceBounds.y || bounceY < -bounceBounds.y) {
+    bounceVY = -bounceVY;
+    bounceY = Math.max(-bounceBounds.y, Math.min(bounceBounds.y, bounceY));
+  }
+
+  cluster.position.x = bounceX;
+  cluster.position.y = bounceY;
+}
+
+// ---------- WebSocket ----------
+let ws = null;
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => {};
+  ws.onmessage = e => { applyState(JSON.parse(e.data)); };
+  ws.onclose = () => { setTimeout(connectWS, 1500); };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+
+// ---------- boot ----------
+let realLaneNames = {};
+async function fetchLaneNames() {
+  try {
+    const r = await fetch('/lanes');
+    const d = await r.json();
+    realLaneNames = d.lane_names || {};
+  } catch (e) {}
+}
+fetchLaneNames().then(() => {
+  buildLanes(10, realLaneNames);
+  connectWS();
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let simTime = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  simTime += dt;
+  cluster.rotation.y += dt * 0.12;
+  updateBounce(dt);
+  updateStarfield(dt);
+  updateNodes(simTime, dt);
+  updateSurges(dt);
+  renderer.render(scene, camera);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body></html>
