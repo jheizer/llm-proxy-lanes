@@ -1,5 +1,7 @@
 # GlassHouse Screensaver — LLM Proxy Lanes
 
+![LLM Proxy Lanes screensaver preview](../docs/screensaver.gif)
+
 A GlassHouse screen saver package for rooted LG webOS TVs that shows the
 llm-proxy-lanes 3D cluster visualization full-screen (bouncing DVD-logo
 style, neon jellyfish nodes, live lane state over WebSocket).

@@ -81,6 +81,20 @@ completed runs:
 
 The run log is in memory; restarts clear it.
 
+## Visualization
+
+![llm-proxy-lanes cluster visualization](docs/screensaver.gif)
+
+`/visual` renders the lanes as a 3D cluster — nodes glow neon green while a
+request runs, yellow while queued, and a surge packet flies between lanes on
+every handoff. `/screensaver` is the same scene stripped to a fullscreen
+ambient display that bounces around the screen.
+
+It also doubles as an LG TV screensaver: a ready-to-install GlassHouse package
+for rooted webOS TVs lives in
+[`glasshouse-screensaver/`](glasshouse-screensaver/README.md) — see its README
+for install instructions.
+
 ## How admission works
 
 1. `SLOT_TOTAL` is configured (default 1). Every request goes through the proxy,
