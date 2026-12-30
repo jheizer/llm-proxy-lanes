@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "version": "1.0.0",
+  "name": {
+    "en": "LLM Proxy Lanes"
+  },
+  "description": {
+    "en": "A bouncing 3D jellyfish cluster showing live LLM proxy lane activity."
+  },
+  "license": "MIT",
+  "runtime": "web",
+  "main": "web/index.html"
+}

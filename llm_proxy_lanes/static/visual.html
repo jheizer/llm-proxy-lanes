@@ -47,9 +47,9 @@ html,body{margin:0;height:100%;background:#0b0e14;overflow:hidden;font-family:ui
   </div>
 </div>
 <div id="legend">
-  <span><i style="background:#3ddc84"></i>running</span>
-  <span><i style="background:#f5c542"></i>queued</span>
-  <span><i style="background:#39424f"></i>idle</span>
+  <span><i style="background:#00ff41"></i>running</span>
+  <span><i style="background:#ffff00"></i>queued</span>
+  <span><i style="background:#ff1493"></i>idle</span>
 </div>
 <div id="hint">drag to orbit · scroll to zoom</div>
 <div id="loading">booting 3D cluster…</div>
@@ -71,13 +71,13 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 
 window.addEventListener('error', e => { document.title = 'ERR: ' + e.message; });
 
-// ---------- palette (matches dashboard theme) ----------
+// ---------- palette (neon theme) ----------
 const COL = {
   bg: 0x0b0e14,
   idle: 0x39424f,
-  running: 0x3ddc84,
-  queued: 0xf5c542,
-  edge: 0x27364d,
+  running: 0x00ff41,  // neon green
+  queued: 0xffff00,   // neon yellow
+  edge: 0x0080ff,     // neon blue
   surge: 0x53ffc9,
   packet: 0xd9fff2,
 };
@@ -107,6 +107,43 @@ scene.add(new THREE.AmbientLight(0x334466, 0.9));
 const key = new THREE.DirectionalLight(0x8899ff, 0.5);
 key.position.set(5, 8, 6);
 scene.add(key);
+
+// ---------- starfield (slowly sinking) ----------
+let starfield = null;
+{
+  const n = 1200, pos = new Float32Array(n * 3);
+  // Distribute stars in a large box around the camera view
+  for (let i = 0; i < n; i++) {
+    pos[i*3]   = (Math.random() - 0.5) * 300;  // x: -150 to 150
+    pos[i*3+1] = (Math.random() - 0.5) * 300;  // y: -150 to 150
+    pos[i*3+2] = -50 - Math.random() * 150;    // z: -50 to -200 (behind the scene)
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  starfield = new THREE.Points(g, new THREE.PointsMaterial({
+    color: 0x8a9aba,  // brighter blue-gray
+    size: 0.35,
+    transparent: true,
+    opacity: 0.8,
+    sizeAttenuation: true,
+  }));
+  scene.add(starfield);
+}
+
+function updateStarfield(dt) {
+  if (!starfield) return;
+  const positions = starfield.geometry.attributes.position;
+  const arr = positions.array;
+  // Slowly sink stars downward
+  for (let i = 0; i < arr.length; i += 3) {
+    arr[i + 1] -= dt * 0.3;  // slow downward drift
+    // Wrap stars that go below -150 back to top
+    if (arr[i + 1] < -150) {
+      arr[i + 1] = 150;
+    }
+  }
+  positions.needsUpdate = true;
+}
 
 // the rotating node mesh lives in this group
 const cluster = new THREE.Group();
@@ -232,8 +269,9 @@ function spherePoints(n, radius) {
 
 function clearLanes() {
   for (const nd of nodes) {
-    cluster.remove(nd.mesh); cluster.remove(nd.halo); cluster.remove(nd.label);
+    cluster.remove(nd.mesh); cluster.remove(nd.wire); cluster.remove(nd.halo); cluster.remove(nd.label);
     nd.mesh.geometry.dispose(); nd.mat.dispose();
+    nd.wire.geometry.dispose(); nd.wireMat.dispose();
   }
   nodes.length = 0;
   if (edgeMesh) { cluster.remove(edgeMesh); edgeMesh.geometry.dispose(); edgeMesh.material.dispose(); edgeMesh = null; }
@@ -245,28 +283,47 @@ function buildLanes(count, names) {
   const R = Math.max(4.2, 1.7 * Math.sqrt(count));
   const positions = spherePoints(count, R);
 
-  // nodes
+  // nodes (jellyfish style: semi-transparent with wireframe bones)
   for (let i = 0; i < count; i++) {
     const pos = positions[i];
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x11161f, emissive: COL.idle, emissiveIntensity: 0.25, metalness: 0.3, roughness: 0.45,
+      color: 0xff1493,  // neon pink base
+      emissive: 0xff69b4,  // hot pink glow
+      emissiveIntensity: 0.6,
+      metalness: 0.1,
+      roughness: 0.3,
+      transparent: true,
+      opacity: 0.65,
     });
     const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.52, 1), mat);
     mesh.position.copy(pos);
     cluster.add(mesh);
+    
+    // White wireframe "bones" inside
+    const wireGeo = new THREE.IcosahedronGeometry(0.48, 1);
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.4,
+    });
+    const wire = new THREE.Mesh(wireGeo, wireMat);
+    wire.position.copy(pos);
+    cluster.add(wire);
+    
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: GLOW, color: COL.idle, transparent: true, opacity: 0.18,
+      map: GLOW, color: 0xff1493, transparent: true, opacity: 0.35,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    halo.position.copy(pos); halo.scale.setScalar(2.0);
+    halo.position.copy(pos); halo.scale.setScalar(2.2);
     cluster.add(halo);
     const label = labelSprite(laneNames[String(i + 1)] || ('L' + (i + 1)));
     const dir = pos.lengthSq() > 1e-6 ? pos.clone().normalize() : new THREE.Vector3(0, 1, 0);
     label.position.copy(pos).addScaledVector(dir, 1.1);
     cluster.add(label);
     nodes.push({
-      i: i + 1, mesh, halo, label, mat, pos,
-      state: 'idle', pulse: false, phase: Math.random() * Math.PI * 2, emiss: 0.25, dyingAt: 0,
+      i: i + 1, mesh, wire, halo, label, mat, wireMat, pos,
+      state: 'idle', pulse: false, phase: Math.random() * Math.PI * 2, emiss: 0.6, dyingAt: 0,
     });
   }
 
@@ -280,7 +337,9 @@ function buildLanes(count, names) {
   const eg = new THREE.BufferGeometry();
   eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
   edgeMesh = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
-    color: 0x4a6080, transparent: true, opacity: 0.32,
+    color: 0x0080ff,  // neon blue
+    transparent: true,
+    opacity: 0.55,
   }));
   cluster.add(edgeMesh);
 
@@ -355,28 +414,53 @@ const stateColor = nd =>
   nd.state === 'queued' ? COL.queued :
   nd.state === 'idle' ? COL.idle : COL.running;
 
+// ---------- jellyfish color transition ----------
+const NEON_PINK = new THREE.Color(0xff1493);
+const NEON_PURPLE = new THREE.Color(0x9932cc);
+const colorTransition = (time, phase) => {
+  // Slowly blend between pink and purple (10 second cycle)
+  const t = (Math.sin(time * 0.1 + phase) + 1) * 0.5;  // 0 to 1, slow sine wave
+  return new THREE.Color().lerpColors(NEON_PINK, NEON_PURPLE, t);
+};
+
 function updateNodes(time, dt) {
   for (const nd of nodes) {
-    const col = stateColor(nd);
-    nd.mat.emissive.setHex(col);
     const pulse = 0.5 + 0.5 * Math.sin(time * 3.2 + nd.phase);
     let target;
-    if (nd.state === 'running' && nd.pulse) target = 1.4 + pulse * 1.2;
-    else if (nd.state === 'incoming') target = 0.7;
+    if (nd.state === 'running' && nd.pulse) target = 1.6 + pulse * 1.4;
+    else if (nd.state === 'incoming') target = 0.9;
     else if (nd.state === 'dying') {
       const k = Math.min(1, (nowS() - nd.dyingAt) / 1.2);
-      target = 1.2 * (1 - k) + 0.22 * k;
-    }    else if (nd.state === 'queued') target = 0.85;
-    else target = 0.35;
+      target = 1.4 * (1 - k) + 0.6 * k;
+    } else if (nd.state === 'queued') target = 1.0;
+    else target = 0.6;
     nd.emiss += (target - nd.emiss) * Math.min(1, dt * 8);
     nd.mat.emissiveIntensity = nd.emiss;
-    const ts = (nd.state === 'running' && nd.pulse) ? 1 + pulse * 0.18 : 1;
+    
+    // State-based colors: running=neon green, queued=neon yellow, others=jellyfish pink/purple
+    let nodeColor;
+    if (nd.state === 'running' || nd.state === 'incoming') {
+      nodeColor = new THREE.Color(COL.running);  // neon green
+    } else if (nd.state === 'queued') {
+      nodeColor = new THREE.Color(COL.queued);   // neon yellow
+    } else {
+      // Idle/dying: jellyfish pink/purple transition
+      nodeColor = colorTransition(time, nd.phase);
+    }
+    nd.mat.color.copy(nodeColor);
+    nd.mat.emissive.copy(nodeColor);
+    nd.halo.material.color.copy(nodeColor);
+    
+    const ts = (nd.state === 'running' && nd.pulse) ? 1 + pulse * 0.22 : 1;
     nd.mesh.scale.setScalar(nd.mesh.scale.x + (ts - nd.mesh.scale.x) * Math.min(1, dt * 10));
-    nd.halo.material.color.setHex(col);
-    nd.halo.material.opacity = 0.10 + Math.min(0.65, nd.emiss * 0.35);
-    nd.halo.scale.setScalar(1.8 + nd.emiss * 0.6 + ((nd.state === 'running' && nd.pulse) ? pulse * 0.7 : 0));
+    nd.wire.scale.copy(nd.mesh.scale);
+    nd.wire.rotation.copy(nd.mesh.rotation);
+    nd.halo.material.opacity = 0.25 + Math.min(0.75, nd.emiss * 0.4);
+    nd.halo.scale.setScalar(2.0 + nd.emiss * 0.8 + ((nd.state === 'running' && nd.pulse) ? pulse * 0.9 : 0));
     nd.mesh.rotation.y += dt * 0.6;
     nd.mesh.rotation.x += dt * 0.2;
+    nd.wire.rotation.y += dt * 0.4;
+    nd.wire.rotation.x += dt * 0.15;
   }
 }
 
@@ -428,6 +512,7 @@ function frame(dt) {
   simTime += dt;
   cluster.rotation.y += dt * 0.12;   // slow ambient spin
   controls.update();
+  updateStarfield(dt);
   updateNodes(simTime, dt);
   updateSurges(dt);
   composer.render();
